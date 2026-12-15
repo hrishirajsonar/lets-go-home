@@ -31,16 +31,18 @@ const Hrishi = (() => {
     lean: 0.16,            // forward torso lean (radians) at full run
     armSwing: 0.75,
   };
+  // Look based on the reference art: messy black hair, charcoal jacket with rolled
+  // sleeves, cream tee, brown crossbody satchel, olive cargo joggers with teal
+  // patches, bare ankles, black sneakers with teal stripes, black wristband.
   const C = {
     line: "#16141b",
-    skin: "#b97a50", skinShade: "#935b38", skinLight: "#d49a6f",
-    hair: "#17110d", hairLight: "#3a2c22",
-    jacket: "#5a663f", jacketShade: "#414a2c", jacketLight: "#74825299", rib: "#3b4328",
-    lining: "#ee7d2f", patch: "#eadcb4",
-    tee: "#f2efe6",
-    jeans: "#262a3a", jeansShade: "#1a1d29", jeansLight: "#3b4157", stitch: "#c9a25a",
-    shoe: "#f4f3ef", shoeShade: "#c9c7c0", stripe: "#d6352b", sole: "#d8b588", soleShade: "#b08c60",
-    phones: "#d6352b", phonesDark: "#7a1c17",
+    skin: "#c58350", skinShade: "#9c6136", skinLight: "#dba071",
+    hair: "#121214", hairLight: "#30333b",
+    jacket: "#3b4047", jacketShade: "#2a2e34", jacketLight: "#5a616b88", jacketRoll: "#4a5058",
+    tee: "#e4cfa6",
+    pants: "#58612f", pantsShade: "#434a22", pantsLight: "#6f7a3f", pantsCuff: "#4a5226", patch: "#7fa59b",
+    shoe: "#26282e", shoeShade: "#17181c", stripe: "#3fa6ad", sole: "#50535b", soleShade: "#3a3c43",
+    strap: "#5a3d28", bag: "#634631", bagDark: "#46301f", band: "#141416", cord: "#2a2a2e",
   };
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -184,42 +186,58 @@ const Hrishi = (() => {
   }
 
   // ---------------- BODY PARTS ----------------
+  const along = (a, b, t, out) => { out.x = a.x + (b.x - a.x) * t; out.y = a.y + (b.y - a.y) * t; out.k = a.k + (b.k - a.k) * t; return out; };
+  const q1 = sp(), q2 = sp(), q3 = sp();
+
+  function drawShoe(a, lifted) {
+    const k = a.k;
+    if (lifted) {                                                     // sole toward the camera
+      ellipse(a.x, a.y + 0.03 * S * k, 0.07 * S * k, 0.13 * S * k, 0, C.sole);
+      for (let i = -2; i <= 2; i++) curve(a.x - 0.045 * S * k, a.y + (0.03 + i * 0.03) * S * k, a.x, a.y + (0.04 + i * 0.03) * S * k, a.x + 0.045 * S * k, a.y + (0.03 + i * 0.03) * S * k, C.soleShade, 0.012);
+      return;
+    }
+    const hx = a.x, hy = a.y + 0.015 * S * k, rw = 0.075 * S * k, rh = 0.07 * S * k;
+    ctx.beginPath();
+    ctx.moveTo(hx - rw, hy + rh * 0.6); ctx.lineTo(hx - rw * 0.95, hy - rh * 0.4);
+    ctx.quadraticCurveTo(hx, hy - rh * 1.2, hx + rw * 0.95, hy - rh * 0.4);
+    ctx.lineTo(hx + rw, hy + rh * 0.6); ctx.closePath();
+    ctx.fillStyle = C.shoe; ctx.fill();
+    ctx.save(); ctx.clip(); ctx.fillStyle = C.shoeShade; ctx.fillRect(hx + rw * 0.35, hy - rh * 2, rw, rh * 4); ctx.restore();
+    ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.02 * S); ctx.stroke();
+    for (const o of [-0.12, 0.12]) curve(hx - rw * 0.75, hy + rh * (o - 0.05), hx, hy + rh * (o + 0.3), hx + rw * 0.75, hy + rh * (o - 0.05), C.stripe, 0.014);
+    ctx.fillStyle = C.sole; ctx.fillRect(hx - rw * 1.02, hy + rh * 0.55, rw * 2.04, rh * 0.42);
+    ctx.strokeRect(hx - rw * 1.02, hy + rh * 0.55, rw * 2.04, rh * 0.42);
+  }
+
   function drawLeg(L) {
     const s = L.s; proj(s.hip, L.hip); proj(s.knee, L.knee); proj(s.ankle, L.ankle);
-    // thigh (jeans, wide at the top) and calf (bulge high on the shin)
-    limb(s.knee, s.ankle, 0.125, 0.135, 0.085, 0.3, C.jeans, C.jeansShade, C.jeansLight);
-    limb(s.hip, s.knee, 0.185, 0.19, 0.13, 0.3, C.jeans, C.jeansShade, C.jeansLight);
-    // crease behind the knee
-    const kx = s.knee.x, ky = s.knee.y, w = 0.05 * S;
-    curve(kx - w, ky - w * 0.3, kx, ky + w * 0.4, kx + w, ky - w * 0.3, C.jeansShade, 0.014);
-    // sneaker: heel from behind, or sole when the foot kicks up behind
-    const a = s.ankle, k = a.k, lifted = !L.f.planted && L.ankle.z < L.knee.z - 0.12 && L.ankle.y > 0.2;
-    if (lifted) {
-      ellipse(a.x, a.y + 0.03 * S * k, 0.07 * S * k, 0.13 * S * k, 0, C.sole);
-      ellipse(a.x, a.y + 0.06 * S * k, 0.045 * S * k, 0.07 * S * k, 0, C.soleShade, false);
-      for (let i = -2; i <= 2; i++) curve(a.x - 0.045 * S * k, a.y + (0.03 + i * 0.03) * S * k, a.x, a.y + (0.04 + i * 0.03) * S * k, a.x + 0.045 * S * k, a.y + (0.03 + i * 0.03) * S * k, "rgba(0,0,0,0.25)", 0.008);
-    } else {
-      const hx = a.x, hy = a.y + 0.01 * S * k, rw = 0.075 * S * k, rh = 0.075 * S * k;
-      ctx.beginPath();
-      ctx.moveTo(hx - rw, hy + rh * 0.6); ctx.lineTo(hx - rw * 0.95, hy - rh * 0.4);
-      ctx.quadraticCurveTo(hx, hy - rh * 1.2, hx + rw * 0.95, hy - rh * 0.4);
-      ctx.lineTo(hx + rw, hy + rh * 0.6); ctx.closePath();
-      ctx.fillStyle = C.shoe; ctx.fill();
-      ctx.save(); ctx.clip(); ctx.fillStyle = C.shoeShade; ctx.fillRect(hx + rw * 0.3, hy - rh * 2, rw, rh * 4); ctx.restore();
-      ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.02 * S); ctx.stroke();
-      curve(hx - rw * 0.7, hy - rh * 0.1, hx, hy + rh * 0.35, hx + rw * 0.7, hy - rh * 0.1, C.stripe, 0.022);
-      ctx.fillStyle = C.sole; ctx.fillRect(hx - rw * 1.02, hy + rh * 0.55, rw * 2.04, rh * 0.45);
-      ctx.strokeRect(hx - rw * 1.02, hy + rh * 0.55, rw * 2.04, rh * 0.45);
-    }
+    const a = s.ankle, cuff = along(s.knee, a, 0.78, q1), cuffEnd = along(s.knee, a, 0.88, q2);
+    limb(cuff, a, 0.065, 0.065, 0.06, 0.5, C.skin, C.skinShade, null);                    // bare ankle
+    limb(s.knee, cuff, 0.15, 0.16, 0.125, 0.4, C.pants, C.pantsShade, C.pantsLight);      // loose jogger calf
+    limb(cuff, cuffEnd, 0.11, 0.11, 0.1, 0.5, C.pantsCuff, C.pantsShade, null);           // elastic cuff
+    limb(s.hip, s.knee, 0.2, 0.205, 0.15, 0.35, C.pants, C.pantsShade, C.pantsLight);     // thigh
+    // teal cargo patch on the outer thigh
+    const dx = s.knee.x - s.hip.x, dy = s.knee.y - s.hip.y, len = Math.hypot(dx, dy) || 1e-6;
+    let nx = -dy / len, ny = dx / len; if (nx * L.f.side < 0) { nx = -nx; ny = -ny; }
+    const w = 0.2 * S * s.hip.k, p0 = along(s.hip, s.knee, 0.38, q1), p1 = along(s.hip, s.knee, 0.72, q2);
+    ctx.beginPath();
+    ctx.moveTo(p0.x + nx * w * 0.08, p0.y + ny * w * 0.08); ctx.lineTo(p1.x + nx * w * 0.08, p1.y + ny * w * 0.08);
+    ctx.lineTo(p1.x + nx * w * 0.42, p1.y + ny * w * 0.42); ctx.lineTo(p0.x + nx * w * 0.44, p0.y + ny * w * 0.44); ctx.closePath();
+    ctx.fillStyle = C.patch; ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(0.75, 0.012 * S); ctx.stroke();
+    // creases behind the knee and where the jogger bunches above the cuff
+    const kx = s.knee.x, ky = s.knee.y, kw = 0.055 * S;
+    curve(kx - kw, ky - kw * 0.3, kx, ky + kw * 0.4, kx + kw, ky - kw * 0.3, C.pantsShade, 0.016);
+    const b = along(s.knee, a, 0.62, q3);
+    curve(b.x - kw * 0.8, b.y, b.x, b.y + kw * 0.35, b.x + kw * 0.7, b.y - kw * 0.1, C.pantsShade, 0.013);
+    drawShoe(a, !L.f.planted && L.ankle.z < L.knee.z - 0.12 && L.ankle.y > 0.2);
   }
 
   function drawSeat() {
-    // jeans seat: two rounded glutes, waistband, back pockets with stitching
     const hY = legs[0].hip.y, sh = shift;
-    const wl = pt(-0.175 + sh, hY + 0.1, 0), wlx = wl.x, wly = wl.y;
-    const wr = pt(0.175 + sh, hY + 0.1, 0), wrx = wr.x;
-    const bl = pt(-0.17 + sh, hY - 0.06, -0.03 * yaw), blx = bl.x, bly = bl.y;
-    const br = pt(0.17 + sh, hY - 0.06, 0.03 * yaw), brx = br.x, bry = br.y;
+    const wl = pt(-0.18 + sh, hY + 0.1, 0), wlx = wl.x, wly = wl.y;
+    const wr = pt(0.18 + sh, hY + 0.1, 0), wrx = wr.x;
+    const bl = pt(-0.175 + sh, hY - 0.06, -0.03 * yaw), blx = bl.x, bly = bl.y;
+    const br = pt(0.175 + sh, hY - 0.06, 0.03 * yaw), brx = br.x, bry = br.y;
     const cr = pt(sh, hY - 0.12, 0), crx = cr.x, cry = cr.y;
     ctx.beginPath();
     ctx.moveTo(wlx, wly); ctx.lineTo(wrx, wly);
@@ -228,28 +246,26 @@ const Hrishi = (() => {
     ctx.quadraticCurveTo((blx + crx) / 2 - 0.02 * S, cry + 0.03 * S, blx, bly);
     ctx.quadraticCurveTo(wlx - 0.02 * S, (wly + bly) / 2, wlx, wly);
     ctx.closePath();
-    ctx.fillStyle = C.jeans; ctx.fill();
-    ctx.save(); ctx.clip(); ctx.fillStyle = C.jeansShade; ctx.fillRect(crx + 0.06 * S, wly, 0.2 * S, 0.3 * S); ctx.restore();
+    ctx.fillStyle = C.pants; ctx.fill();
+    ctx.save(); ctx.clip(); ctx.fillStyle = C.pantsShade; ctx.fillRect(crx + 0.06 * S, wly, 0.2 * S, 0.3 * S); ctx.restore();
     ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.022 * S); ctx.stroke();
-    // centre seam and pockets
     curve(crx, wly, crx + 0.005 * S, (wly + cry) / 2, crx, cry - 0.02 * S, C.line, 0.012);
-    for (const d of [-1, 1]) {
-      const px = crx + d * 0.085 * S, py = wly + 0.07 * S, pw = 0.05 * S, ph = 0.06 * S;
-      ctx.beginPath(); ctx.moveTo(px - pw, py); ctx.lineTo(px + pw, py); ctx.lineTo(px + pw * 0.9, py + ph); ctx.lineTo(px, py + ph * 1.3); ctx.lineTo(px - pw * 0.9, py + ph); ctx.closePath();
-      ctx.strokeStyle = C.stitch; ctx.lineWidth = Math.max(0.75, 0.008 * S); ctx.setLineDash([0.012 * S, 0.01 * S]); ctx.stroke(); ctx.setLineDash([]);
+    for (const d of [-1, 1]) {                                        // flap back pockets
+      const px = crx + d * 0.085 * S, py = wly + 0.06 * S, pw = 0.05 * S;
+      ctx.strokeStyle = C.pantsShade; ctx.lineWidth = Math.max(0.75, 0.012 * S);
+      ctx.strokeRect(px - pw, py, pw * 2, 0.07 * S);
+      ctx.fillStyle = C.pantsShade; ctx.fillRect(px - pw, py, pw * 2, 0.02 * S);
     }
   }
 
   function drawArm(A) {
     const s = A.s; proj(s.sh, A.sh); proj(s.el, A.el); proj(s.hd, A.hd);
-    limb(s.el, s.hd, 0.12, 0.125, 0.09, 0.35, C.jacket, C.jacketShade, C.jacketLight);
-    limb(s.sh, s.el, 0.15, 0.155, 0.12, 0.25, C.jacket, C.jacketShade, C.jacketLight);
-    // elbow folds
-    const ex = s.el.x, ey = s.el.y, w = 0.04 * S;
-    curve(ex - w, ey - w * 0.8, ex, ey - w * 0.2, ex + w, ey - w * 0.8, C.jacketShade, 0.014);
-    // ribbed cuff + fist
-    const cx = s.el.x + (s.hd.x - s.el.x) * 0.82, cy = s.el.y + (s.hd.y - s.el.y) * 0.82;
-    ellipse(cx, cy, 0.05 * S, 0.035 * S, Math.atan2(s.hd.y - s.el.y, s.hd.x - s.el.x) + Math.PI / 2, C.rib);
+    limb(s.el, s.hd, 0.085, 0.095, 0.07, 0.3, C.skin, C.skinShade, C.skinLight);           // bare forearm
+    limb(s.sh, s.el, 0.16, 0.165, 0.125, 0.3, C.jacket, C.jacketShade, C.jacketLight);       // sleeve
+    const r0 = along(s.el, s.hd, 0.02, q1), r1 = along(s.el, s.hd, 0.16, q2);
+    limb(r0, r1, 0.12, 0.125, 0.12, 0.5, C.jacketRoll, C.jacketShade, null);                // rolled cuff
+    curve(r0.x - 0.05 * S, (r0.y + r1.y) / 2, (r0.x + r1.x) / 2, (r0.y + r1.y) / 2 + 0.015 * S, r1.x + 0.05 * S, (r0.y + r1.y) / 2, C.jacketShade, 0.012);
+    if (A.side < 0) limb(along(s.el, s.hd, 0.8, q1), along(s.el, s.hd, 0.92, q2), 0.088, 0.088, 0.088, 0.5, C.band, C.band, null);  // wristband
     const hx = s.hd.x, hy = s.hd.y + 0.02 * S;
     ellipse(hx, hy, 0.05 * S * s.hd.k, 0.058 * S * s.hd.k, 0, C.skin);
     ellipse(hx + A.side * 0.012 * S, hy + 0.012 * S, 0.026 * S, 0.034 * S, 0, C.skinShade, false);
@@ -258,18 +274,14 @@ const Hrishi = (() => {
   function drawTorso() {
     const hY = legs[0].hip.y, sY = arms[0].sh.y, sZ = arms[0].sh.z - arms[0].side * 0.06 * yaw, tw = 0.06 * yaw;
     const yl = (y) => hY + (y - BODY.hipY) * ((sY - hY) / (BODY.shoulderY - BODY.hipY));
-    const zl = (y, d) => sZ * ((y - BODY.hipY) / (BODY.shoulderY - BODY.hipY)) + d * tw * ((y - BODY.hipY) / (BODY.shoulderY - BODY.hipY));
+    const zl = (y, d) => (sZ + d * tw) * ((y - BODY.hipY) / (BODY.shoulderY - BODY.hipY));
     const P = (x, y, d) => { const q = pt(x * d + shift * 0.6, yl(y), zl(y, d)); return [q.x, q.y]; };
-    // tee peeking under the hem
-    const [tlx, tly] = P(0.165, 0.95, -1), [trx] = P(0.165, 0.95, 1);
-    ctx.fillStyle = C.tee; ctx.fillRect(tlx, tly - 0.06 * S, trx - tlx, 0.07 * S);
-    ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.016 * S); ctx.strokeRect(tlx, tly - 0.06 * S, trx - tlx, 0.07 * S);
-    // jacket silhouette: hem → lats → armpit → deltoid → shoulder → neck, mirrored
-    const side = (d) => {
-      const hem = P(0.18, BODY.hemY, d), lat = P(0.215, 1.2, d), pit = P(0.205, 1.33, d),
-        del = P(0.245, 1.41, d), top = P(0.15, 1.495, d), nk = P(0.065, 1.53, d);
-      return { hem, lat, pit, del, top, nk };
-    };
+    // cream tee below the jacket hem
+    const [tlx, tly] = P(0.17, 0.93, -1), [trx] = P(0.17, 0.93, 1);
+    ctx.fillStyle = C.tee; ctx.fillRect(tlx, tly - 0.06 * S, trx - tlx, 0.075 * S);
+    ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.016 * S); ctx.strokeRect(tlx, tly - 0.06 * S, trx - tlx, 0.075 * S);
+    // loose jacket silhouette
+    const side = (d) => ({ hem: P(0.2, 0.97, d), lat: P(0.225, 1.2, d), pit: P(0.21, 1.33, d), del: P(0.25, 1.41, d), top: P(0.15, 1.495, d), nk: P(0.07, 1.53, d) });
     const L = side(-1), R = side(1);
     ctx.beginPath();
     ctx.moveTo(L.hem[0], L.hem[1]);
@@ -280,82 +292,76 @@ const Hrishi = (() => {
     ctx.quadraticCurveTo(R.top[0] + 0.04 * S, R.top[1] - 0.01 * S, R.del[0], R.del[1] - 0.01 * S);
     ctx.quadraticCurveTo(R.del[0] + 0.02 * S, R.del[1] + 0.02 * S, R.pit[0], R.pit[1]);
     ctx.quadraticCurveTo(R.lat[0], R.lat[1], R.hem[0], R.hem[1]);
-    ctx.quadraticCurveTo((L.hem[0] + R.hem[0]) / 2, R.hem[1] + 0.02 * S, L.hem[0], L.hem[1]);
+    ctx.quadraticCurveTo((L.hem[0] + R.hem[0]) / 2, R.hem[1] + 0.025 * S, L.hem[0], L.hem[1]);
     ctx.closePath();
     ctx.fillStyle = C.jacket; ctx.fill();
     ctx.save(); ctx.clip();
-    // light from upper left: right flank in shade, a soft highlight across the left shoulder blade
     const [mx, my] = P(0, 1.2, 1);
-    ctx.fillStyle = C.jacketShade; ctx.beginPath(); ctx.ellipse(mx + 0.2 * S, my, 0.12 * S, 0.5 * S, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C.jacketShade; ctx.beginPath(); ctx.ellipse(mx + 0.21 * S, my, 0.12 * S, 0.5 * S, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = C.jacketLight; ctx.beginPath(); ctx.ellipse(mx - 0.1 * S, my - 0.12 * S, 0.07 * S, 0.12 * S, -0.3, 0, Math.PI * 2); ctx.fill();
-    // ribbed hem band
-    const [hx1, hy1] = P(0.2, BODY.hemY + 0.06, -1), [hx2] = P(0.2, BODY.hemY + 0.06, 1);
-    ctx.fillStyle = C.rib; ctx.fillRect(hx1, hy1, hx2 - hx1, 0.12 * S);
-    ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = Math.max(0.6, 0.006 * S);
-    for (let x = hx1; x < hx2; x += 0.025 * S) { ctx.beginPath(); ctx.moveTo(x, hy1); ctx.lineTo(x, hy1 + 0.1 * S); ctx.stroke(); }
     ctx.restore();
     ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.024 * S); ctx.lineJoin = "round"; ctx.stroke();
-    // shoulder blades, yoke seam, centre seam, bunching folds above the hem
-    const [sbx, sby] = P(0, 1.3, 1), [ylx, yly] = P(0.2, 1.38, -1), [yrx, yry] = P(0.2, 1.38, 1), [hcx, hcy] = P(0, BODY.hemY + 0.07, 1);
-    curve(ylx, yly, sbx, yly + 0.06 * S, yrx, yry, C.jacketShade, 0.012);
-    curve(sbx - 0.06 * S, sby - 0.04 * S, sbx - 0.1 * S, sby + 0.04 * S, sbx - 0.05 * S, sby + 0.1 * S, C.jacketShade, 0.012);
-    curve(sbx + 0.06 * S, sby - 0.04 * S, sbx + 0.1 * S, sby + 0.04 * S, sbx + 0.05 * S, sby + 0.1 * S, C.jacketShade, 0.012);
-    curve(sbx, sby + 0.02 * S, sbx, (sby + hcy) / 2, hcx, hcy, C.jacketShade, 0.01);
-    for (const d of [-1, 1]) curve(hcx + d * 0.05 * S, hcy - 0.03 * S, hcx + d * 0.1 * S, hcy - 0.07 * S, hcx + d * 0.15 * S, hcy - 0.04 * S, C.jacketShade, 0.01);
-    // house patch — he's going home
-    const [px, py] = P(0, 1.22, 1), r = 0.055 * S;
-    ellipse(px, py, r, r, 0, C.patch);
-    ctx.fillStyle = C.lining; ctx.beginPath();
-    ctx.moveTo(px - r * 0.6, py); ctx.lineTo(px, py - r * 0.6); ctx.lineTo(px + r * 0.6, py); ctx.closePath(); ctx.fill();
-    ctx.fillRect(px - r * 0.42, py, r * 0.84, r * 0.48);
-    // collar with orange lining showing
-    const [clx, cly] = P(0.09, 1.53, -1), [crx, cry] = P(0.09, 1.53, 1);
-    ctx.lineCap = "round"; ctx.strokeStyle = C.line; ctx.lineWidth = 0.065 * S;
-    ctx.beginPath(); ctx.moveTo(clx, cly); ctx.quadraticCurveTo((clx + crx) / 2, cly + 0.03 * S, crx, cry); ctx.stroke();
-    ctx.strokeStyle = C.lining; ctx.lineWidth = 0.04 * S; ctx.stroke();
+    // yoke seam, shoulder blades, hem stitching, a few folds
+    const [sbx, sby] = P(0, 1.3, 1), [ylx, yly] = P(0.2, 1.39, -1), [yrx, yry] = P(0.2, 1.39, 1), [hcx, hcy] = P(0, 1.0, 1);
+    curve(ylx, yly, sbx, yly + 0.05 * S, yrx, yry, C.jacketShade, 0.013);
+    curve(sbx - 0.06 * S, sby - 0.03 * S, sbx - 0.11 * S, sby + 0.05 * S, sbx - 0.05 * S, sby + 0.11 * S, C.jacketShade, 0.012);
+    curve(sbx + 0.06 * S, sby - 0.03 * S, sbx + 0.11 * S, sby + 0.05 * S, sbx + 0.05 * S, sby + 0.11 * S, C.jacketShade, 0.012);
+    curve(L.hem[0] + 0.01 * S, L.hem[1] - 0.03 * S, hcx, hcy + 0.005 * S, R.hem[0] - 0.01 * S, R.hem[1] - 0.03 * S, C.jacketShade, 0.01);
+    for (const d of [-1, 1]) curve(hcx + d * 0.04 * S, hcy - 0.05 * S, hcx + d * 0.09 * S, hcy - 0.1 * S, hcx + d * 0.14 * S, hcy - 0.07 * S, C.jacketShade, 0.011);
+    // popped stand collar
+    const [clx, cly] = P(0.09, 1.54, -1), [crx, cry] = P(0.09, 1.54, 1);
+    ctx.lineCap = "round"; ctx.strokeStyle = C.line; ctx.lineWidth = 0.085 * S;
+    ctx.beginPath(); ctx.moveTo(clx, cly); ctx.quadraticCurveTo((clx + crx) / 2, cly + 0.025 * S, crx, cry); ctx.stroke();
+    ctx.strokeStyle = C.jacketRoll; ctx.lineWidth = 0.06 * S; ctx.stroke();
+    // crossbody satchel: strap from right shoulder to the bag on the left hip; the bag swings a little
+    const [s1x, s1y] = P(0.12, 1.5, 1), [s2x, s2y] = P(0.2, 0.98, -1);
+    ctx.strokeStyle = C.line; ctx.lineWidth = 0.06 * S; ctx.lineCap = "butt";
+    ctx.beginPath(); ctx.moveTo(s1x, s1y); ctx.quadraticCurveTo((s1x + s2x) / 2 + 0.03 * S, (s1y + s2y) / 2, s2x, s2y); ctx.stroke();
+    ctx.strokeStyle = C.strap; ctx.lineWidth = 0.04 * S; ctx.stroke();
+    const swing = -shift * 2 + yaw * 0.02, [bx, by] = P(0.21, 0.9 + bob * 0.5, -1);
+    ctx.save(); ctx.translate(bx + swing * S, by); ctx.rotate(swing * 3);
+    const bw = 0.2 * S, bh = 0.17 * S;
+    ctx.fillStyle = C.bag; ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.02 * S);
+    ctx.beginPath(); ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 0.025 * S); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = C.bagDark; ctx.beginPath(); ctx.roundRect(-bw / 2, -bh / 2, bw, bh * 0.45, 0.02 * S); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = C.strap; ctx.fillRect(-0.012 * S, -bh * 0.1, 0.024 * S, 0.035 * S);
+    ctx.restore();
   }
 
   function drawHead() {
     proj(sNeck, neck); proj(sHead, head);
     const nx = sNeck.x, ny = sNeck.y, hx = sHead.x, hy = sHead.y;
-    // neck: tapered, shaded under the skull
     limb({ x: nx, y: ny + 0.01 * S, k: sNeck.k }, { x: (nx + hx) / 2, y: hy + 0.06 * S, k: sHead.k }, 0.1, 0.095, 0.085, 0.5, C.skin, C.skinShade, null);
-    // headphones resting around the neck
-    ctx.strokeStyle = C.line; ctx.lineWidth = 0.045 * S;
-    ctx.beginPath(); ctx.ellipse(nx, ny - 0.005 * S, 0.105 * S, 0.045 * S, 0, Math.PI * 0.95, Math.PI * 2.05); ctx.stroke();
-    ctx.strokeStyle = C.phones; ctx.lineWidth = 0.028 * S; ctx.stroke();
-    ellipse(nx - 0.105 * S, ny + 0.005 * S, 0.038 * S, 0.048 * S, 0, C.phonesDark);
-    ellipse(nx + 0.105 * S, ny + 0.005 * S, 0.038 * S, 0.048 * S, 0, C.phonesDark);
-    // ears
-    for (const d of [-1, 1]) {
-      ellipse(hx + d * 0.1 * S, hy + 0.012 * S, 0.028 * S, 0.044 * S, d * 0.15, C.skin);
-      ellipse(hx + d * 0.103 * S, hy + 0.014 * S, 0.012 * S, 0.024 * S, d * 0.15, C.skinShade, false);
-    }
-    // back of the skull, slightly wider at the crown
+    // necklace cord across the back of the neck
+    curve(nx - 0.05 * S, ny - 0.04 * S, nx, ny - 0.01 * S, nx + 0.05 * S, ny - 0.04 * S, C.cord, 0.01);
     const rx = BODY.headRX * S, ry = BODY.headRY * S;
-    ctx.beginPath(); ctx.ellipse(hx, hy, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fillStyle = C.skin; ctx.fill();
-    ctx.save(); ctx.clip();
-    // hair: solid on top, fading to skin at the nape
-    ctx.fillStyle = C.hair; ctx.fillRect(hx - rx * 1.2, hy - ry * 1.2, rx * 2.4, ry * 1.55);
-    const g = ctx.createLinearGradient(0, hy + ry * 0.35, 0, hy + ry * 0.85);
-    g.addColorStop(0, "rgba(23,17,13,0.92)"); g.addColorStop(1, "rgba(23,17,13,0.05)");
-    ctx.fillStyle = g; ctx.fillRect(hx - rx * 1.2, hy + ry * 0.35, rx * 2.4, ry * 0.6);
-    // crown highlight and strands
-    ctx.fillStyle = C.hairLight; ctx.beginPath(); ctx.ellipse(hx - rx * 0.35, hy - ry * 0.45, rx * 0.35, ry * 0.18, -0.4, 0, Math.PI * 2); ctx.fill();
-    for (let i = -2; i <= 2; i++) curve(hx + i * rx * 0.3, hy - ry * 0.9, hx + i * rx * 0.36, hy - ry * 0.2, hx + i * rx * 0.25, hy + ry * 0.3, "rgba(70,55,45,0.6)", 0.006);
-    ctx.restore();
-    ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.022 * S);
-    ctx.beginPath(); ctx.ellipse(hx, hy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
-    // swept-up top with a little bounce (secondary motion follows the bob)
-    const flop = bob * 1.5;
+    for (const d of [-1, 1]) {                                        // ears
+      ellipse(hx + d * 0.1 * S, hy + 0.02 * S, 0.028 * S, 0.044 * S, d * 0.15, C.skin);
+      ellipse(hx + d * 0.103 * S, hy + 0.022 * S, 0.012 * S, 0.024 * S, d * 0.15, C.skinShade, false);
+    }
+    ctx.beginPath(); ctx.ellipse(hx, hy, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = C.skin; ctx.fill();
+    // messy black mop: tufts at the crown, covers the sides, ragged ends at the nape
+    const flop = bob * 1.6;
     ctx.beginPath();
-    ctx.moveTo(hx - rx * 0.85, hy - ry * 0.55);
-    ctx.quadraticCurveTo(hx - rx * 0.2, hy - ry * (1.55 + flop), hx + rx * 0.75, hy - ry * (1.2 + flop));
-    ctx.quadraticCurveTo(hx + rx * 0.95, hy - ry * 0.85, hx + rx * 0.85, hy - ry * 0.55);
+    ctx.moveTo(hx - rx * 1.08, hy + ry * 0.15);
+    ctx.quadraticCurveTo(hx - rx * 1.2, hy - ry * 0.8, hx - rx * 0.55, hy - ry * (1.15 + flop));
+    ctx.lineTo(hx - rx * 0.62, hy - ry * (1.45 + flop));
+    ctx.lineTo(hx - rx * 0.2, hy - ry * (1.2 + flop));
+    ctx.lineTo(hx + rx * 0.05, hy - ry * (1.55 + flop * 1.3));
+    ctx.lineTo(hx + rx * 0.3, hy - ry * (1.18 + flop));
+    ctx.lineTo(hx + rx * 0.75, hy - ry * (1.35 + flop));
+    ctx.quadraticCurveTo(hx + rx * 1.25, hy - ry * 0.7, hx + rx * 1.08, hy + ry * 0.15);
+    ctx.lineTo(hx + rx * 0.95, hy + ry * 0.55); ctx.lineTo(hx + rx * 0.7, hy + ry * 0.42);
+    ctx.lineTo(hx + rx * 0.5, hy + ry * 0.85); ctx.lineTo(hx + rx * 0.2, hy + ry * 0.62);
+    ctx.lineTo(hx - rx * 0.05, hy + ry * 0.95); ctx.lineTo(hx - rx * 0.3, hy + ry * 0.62);
+    ctx.lineTo(hx - rx * 0.55, hy + ry * 0.88); ctx.lineTo(hx - rx * 0.75, hy + ry * 0.45);
+    ctx.lineTo(hx - rx * 0.98, hy + ry * 0.6);
     ctx.closePath();
     ctx.fillStyle = C.hair; ctx.fill();
-    ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.02 * S); ctx.stroke();
+    ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.02 * S); ctx.lineJoin = "miter"; ctx.stroke(); ctx.lineJoin = "round";
+    // sheen and strand lines
+    ctx.fillStyle = C.hairLight; ctx.beginPath(); ctx.ellipse(hx - rx * 0.35, hy - ry * 0.55, rx * 0.4, ry * 0.16, -0.35, 0, Math.PI * 2); ctx.fill();
+    for (let i = -2; i <= 2; i++) curve(hx + i * rx * 0.28, hy - ry * 0.9, hx + i * rx * 0.4, hy - ry * 0.1, hx + i * rx * 0.32, hy + ry * 0.5, "rgba(80,85,95,0.3)", 0.005);
   }
 
   // ---------------- DRAW ----------------
