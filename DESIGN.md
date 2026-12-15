@@ -7,7 +7,7 @@ A 3-lane browser runner with a destination. At the start you roll a die: the num
 
 ## Core loop
 1. Roll a die → number of levels to home.
-2. Each level lasts ~30 s. Level types alternate: Sidewalk, Construction, Sidewalk, ...
+2. Each level is a fixed distance, about 30 s at normal speed (so a bump, which slows Hrishi, costs time). Level types alternate: Sidewalk, Construction, Sidewalk, ... A short clear stretch and a banner separate levels.
 3. Speed rises about 5% per level, capped at 1.25 times base. Later levels get harder through obstacle density and patterns; there is always one free lane.
 4. Lane changes only (3 lanes): arrow keys / A-D on desktop, swipe on phone.
 5. No score ticking up during the run; progress shows as levels cleared out of the roll (e.g. 2 / 5).
@@ -48,8 +48,15 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 
 ## Pedestrians (`js/pedestrians.js`)
 - Simple front-facing clipart figures (same outline style as Hrishi), not Hrishi's IK rig: they are obstacles seen for ~2 s, so readable beats detailed.
-- Spawn in rows 18–25 m apart; a row blocks 1 or 2 lanes, never 3. All walk at the same speed (1.4 m/s), so rows never merge and a free lane is guaranteed by construction. Sidestepping (level 3+) comes with M3.
-- Seeded random generator, so `node tools/ped-rows.js` can replay runs and check the free-lane rule.
+- Placed in rows handed out by `js/level.js` (see below). All walk at the same speed (1.4 m/s), so rows never merge. Sidestepping (level 3+) comes with M3.4.
+- Seeded random generator for looks; positions come from the director.
+
+## Levels (`js/level.js`)
+- The director owns the route (roll x level length, 420 m = 30 s at base speed) and where every hazard row goes. Hazard modules only place, move and draw.
+- Rule 1, free lane: a row blocks 1 or 2 lanes, never 3.
+- Rule 2, reaction time: from every free lane of a row, a free lane of the next row must be reachable in reactTime (0.45 s) + laneTime (0.3 s) per lane crossed, at top speed (1.25x base). Gaps that are too short get stretched.
+- Clear road at each level's end (20 m) and the next level's start (25 m); a banner names the level.
+- `node tools/level-rows.js` checks the rules on 100k+ rows and runs a bot with those same human limits against real pedestrians at top speed: it must never be hit.
 - Collision (`Peds.collide`): sideways overlap against `runner.x` (where Hrishi actually is, so a half-finished lane change still counts), and a SWEPT depth test (did the pedestrian pass through Hrishi's depth band during the frame?) so slow frames can't skip a hit. A pedestrian that was hit is marked and can't count again; it gets knocked aside and tips over. `node tools/ped-collide.js` checks it.
 
 ## Decision log
@@ -75,6 +82,13 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Restart goes straight into a run, no title screen | Retrying should be one tap | Back to the title |
 | Restart ignored for 1.2 s after game over | A panicked swipe would otherwise skip the screen | Instant restart |
 | One `newRun()` resets all run state | A value not reset there leaks into the next run | Resetting in several places |
+| Level length in distance, not time | With no score, a bump has to cost something; limping slower makes the level take longer | 30 s timer per level |
+| Clear stretch + banner between levels | Readable pacing; hazards of two levels never overlap, so the free-lane rule can't break at the seam | Continuous hazards |
+| One owner for row patterns: js/level.js | Two hazard types (pedestrians, barriers) must obey the same free-lane and reaction-time rules | Each hazard module spawning its own rows |
+| Reaction-time rule between rows | A free lane two lanes away needs two swipes; at top speed that needs a bigger gap | Only "one free lane per row" |
+| Sidestep only from 1-person rows, decided while far away | Keeps a free lane and stays readable | Random sidesteps anywhere |
+| Dusk as one multiply overlay | Characters darken with the street instead of looking pasted on; one draw call | Recolouring every object |
+| Roll again after game over | The roll is part of every attempt | Keep the same roll; straight back into a run (M2.4 behaviour) |
 | Pedestrians as simple clipart, not Hrishi's rig | Many on screen, seen briefly, need to read clearly | Reusing the IK skeleton |
 | Character first, then game (plan B) | A decent runner with a game beats a perfect runner with nothing to do | Full animation-state system first |
 
@@ -86,6 +100,11 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
   - [x] M2.3 Bump: stumble, injured limp and 4 s timer, pedestrian thrown toward the camera
   - [x] M2.4 Game over and restart: Hrishi slows to a stop and stands, pedestrians freeze, screen fades in; tap restarts straight into a run
 - [ ] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change
+  - [x] M3.1 Levels: js/level.js owns the level list, row patterns, free-lane and reaction-time rules; progress HUD, level banner, breaks, placeholder home screen; dev roll via ?roll=N
+  - [ ] M3.2 Dice: roll screen; after game over you roll again
+  - [ ] M3.3 Construction: fixed barriers (js/barriers.js), levels alternate
+  - [ ] M3.4 Difficulty: speed +5%/level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping from level 3
+  - [ ] M3.5 Sky: afternoon -> sunset -> dusk via one multiply overlay; lit windows and streetlights
 - [ ] M4 Bike: pickup, speed boost, police chase
 - [ ] M5 Home: coins, quote, generated homecoming tune
 - [ ] M6 Polish and deploy: shareable link, phone test

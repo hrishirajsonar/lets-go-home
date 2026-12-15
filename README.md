@@ -4,18 +4,21 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 - Design notes: [DESIGN.md](DESIGN.md) (original doc on claude.ai: https://claude.ai/artifact/M9rV6cimqjdxadvc5FRvNz)
 - Run locally: open `index.html` in a browser, or serve the folder with `python -m http.server 8123`. No build step, no dependencies.
+- Dev: `index.html?roll=5` sets the number of levels (until the dice arrive in M3.2).
 
 ## Code map
 
 `js/hrishi.js`: the player character. Proportions, leg IK, gait cycle with feet locked to the road, limp, stumble, contoured shaded drawing. The game calls `Hrishi.update(dt, speed, laneOffset, hurt)`, `Hrishi.draw(ctx, x, y, scale, tint)` and `Hrishi.stumble(seconds)`.
 
-`js/pedestrians.js`: pedestrians. Spawns rows that block 1 or 2 lanes (never 3), walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.update(dt, roadSpeed)`, `Peds.collide(x, z, halfWidth, depth)`, `Peds.draw(...)` and reads `Peds.list`.
+`js/level.js`: the level director. Owns the route home (roll x level length) and decides where every hazard row goes, enforcing the free-lane and reaction-time rules. The game calls `Level.start(opts)`, `Level.update(dRoad)` (returns the rows to spawn now) and `Level.state()`.
+
+`js/pedestrians.js`: pedestrians. Places people in the lanes `level.js` hands out, walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.spawn(z, lanes, row)`, `Peds.update(dt, roadSpeed, walking)`, `Peds.collide(...)`, `Peds.draw(...)` and reads `Peds.list`.
 
 `tools/pose-sheet.html`: dev tool that renders one stride frame by frame (`?speed=14`, `&hurt=1` for the limp, `&tint=0.3`).
 
 `tools/arm-smoothness.js`: `node tools/arm-smoothness.js [speed] [hurt]` reports hand motion per frame (spikes = popping).
 
-`tools/ped-rows.js`: `node tools/ped-rows.js` replays 200 seeded runs and checks that no row blocks all three lanes.
+`tools/level-rows.js`: `node tools/level-rows.js` checks the director's rules for every roll over many seeds, then runs a bot with human limits (reaction time, lane speed) at top speed; it must never be hit.
 
 `tools/ped-collide.js`: `node tools/ped-collide.js` checks hits, misses, grazes, slow frames, and that a bot in the free lane never gets hit.
 
@@ -37,6 +40,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M2.3 Bump: Hrishi stumbles and limps for 4 s, the pedestrian flies toward the camera
   - [x] M2.4 Second bump while hurt: game over, restart
 - [ ] M3 Dice and levels
+  - [x] M3.1 Levels: progress bar, level banner, breaks between levels, home screen
 - [ ] M4 Bike and police chase
 - [ ] M5 Home: coins, quote, homecoming tune
 - [ ] M6 Polish and deploy

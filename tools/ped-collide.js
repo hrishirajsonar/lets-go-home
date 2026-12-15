@@ -10,7 +10,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
 
 // One hand-placed pedestrian, no spawning; count hits as it walks past a runner standing at x.
 function pass(pedX, runnerX, dt) {
-  P.reset({ firstRowZ: 1e9, spawnZ: 0 });          // spawning off
+  P.reset({});
   P.list.push({ row: 0, lane: 0, x: pedX, z: 20 + Math.random(), prevZ: 20, phase: 0, size: 1, longHair: false, look: {}, hit: false, knock: 0, vx: 0, dir: 0 });
   let hits = 0;
   for (let t = 0; t < 3; t += dt) { P.update(dt, SPEED); if (P.collide(runnerX, PZ, HALF, DEPTH)) hits++; }
@@ -27,7 +27,7 @@ let swept = 0, naive = 0;
 for (let i = 0; i < 200; i++) {
   swept += pass(0, 0, 0.05);
   // what a check on the current z only would see
-  P.reset({ firstRowZ: 1e9, spawnZ: 0 });
+  P.reset({});
   const p = { x: 0, z: 20 + Math.random(), prevZ: 20, phase: 0, hit: false };
   P.list.push(p);
   let seen = false;
@@ -36,18 +36,6 @@ for (let i = 0; i < 200; i++) {
 }
 check('slow frames: swept test catches 200 of 200', swept === 200, `(a current-z-only test caught ${naive} of 200)`);
 
-// A bot that always stands in a free lane should never get hit: every row really is dodgeable.
-let botHits = 0;
-for (let seed = 1; seed <= 50; seed++) {
-  P.reset({ seed, gapMin: 18, gapMax: 25, spawnZ: 90, firstRowZ: 60 });
-  let lane = 0;
-  for (let f = 0; f < 60 * 120; f++) {
-    P.update(1 / 60, SPEED);
-    const blocked = new Set(P.list.filter((p) => !p.hit && p.z > PZ - 1 && p.z < PZ + 8).map((p) => p.lane));
-    if (blocked.has(lane)) lane = [-1, 0, 1].find((l) => !blocked.has(l));
-    if (P.collide(lane * 2.2, PZ, HALF, DEPTH)) botHits++;
-  }
-}
-check('bot in the free lane: no hits over 50 runs', botHits === 0, `(${botHits} hits)`);
+// (The free-lane bot moved to tools/level-rows.js, since js/level.js now places the rows.)
 
 process.exit(failed ? 1 : 0);

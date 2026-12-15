@@ -18,6 +18,7 @@
 <canvas id="game"></canvas>
 <script src="js/hrishi.js"></script>
 <script src="js/pedestrians.js"></script>
+<script src="js/level.js"></script>
 <script>
 "use strict";
 
@@ -36,9 +37,18 @@ const CFG = {
   poleGap: 14,         // one streetlight every N units
   // pedestrians (M2)
   pedWalk: 1.4,        // their walking speed toward Hrishi, m/s
-  pedGapMin: 18, pedGapMax: 25,   // metres between rows of pedestrians
-  pedTwoLane: 0.45,    // chance a row blocks two lanes (never three)
-  pedFirstRow: 60,     // distance of the first row when a run starts
+  // levels (M3): passed to js/level.js, which decides where every hazard row goes
+  devRoll: 3,          // levels per run until the dice arrive (M3.2); override with ?roll=N
+  levelSeconds: 30,    // level length = this many seconds at baseSpeed (it's a distance)
+  firstRowAt: 60,      // metres before the first row of a run
+  levelStartClear: 25, // clear road at the start of each later level (banner time)
+  levelEndClear: 20,   // clear road at the end of each level
+  rowGapMin: 18, rowGapMax: 25,   // metres between rows
+  twoLaneChance: 0.45, // chance a row blocks two lanes (never three)
+  topSpeedMul: 1.25,   // rows must be dodgeable at this times baseSpeed (the M3.4 speed cap)
+  reactTime: 0.45,     // seconds a player needs to notice a row
+  laneTime: 0.3,       // seconds per lane crossed (swipe + slide)
+  bannerTime: 2.5,     // seconds the "Level 2 / 5" banner shows
   // collision (M2): Hrishi's body as a box on the road
   hitHalfWidth: 0.22,  // half his shoulder width, metres; a graze closer than this counts
   hitDepth: 0.3,       // how deep his body is front to back
@@ -49,9 +59,9 @@ const CFG = {
   stumbleTime: 0.55,   // seconds of the bump stumble
   stumbleSpeed: 0.35,  // road speed during the stumble, times baseSpeed
   speedEase: 3,        // how quickly speed follows its target (higher = snappier)
-  // game over (M2.4)
-  overFadeIn: 0.7,     // seconds before the game-over screen starts to fade in
-  overInputDelay: 1.2, // seconds before a tap restarts, so a panicked swipe doesn't skip the screen
+  // end of a run: game over or home (M2.4)
+  endFadeIn: 0.7,      // seconds before the end screen starts to fade in
+  endInputDelay: 1.2,  // seconds before a tap restarts, so a panicked swipe doesn't skip the screen
 };
 const ROAD_HALF = CFG.laneWidth * 1.5;          // 3 lanes, centred on x = 0
 const WALL_X = ROAD_HALF + CFG.sidewalk;        // where buildings start
@@ -72,7 +82,13 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 
-const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, injured: 0, stumble: 0, overT: 0 };
+// state: "title" -> "run" -> "over" (two bumps) or "home" (all levels cleared)
+const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, injured: 0, stumble: 0, endT: 0,
+               level: -1, banner: 0 };
+const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zone" };
+// dev shortcut until the dice exist: index.html?roll=5
+// (Math.min/max, not clamp(): the helpers are defined further down, and a const can't be used before its line runs)
+const ROLL = Math.min(6, Math.max(1, Math.round(+new URLSearchParams(location.search).get("roll")) || CFG.devRoll));
 const runner = { lane: 0, x: 0 };
 
 // =====================================================================
@@ -136,21 +152,24 @@ function moveLane(dir) {
   if (game.state !== "run") return;
   runner.lane = clamp(runner.lane + dir, -1, 1);
 }
-// Tap / Space: starts from the title screen, restarts after game over.
+// Tap / Space: starts from the title screen, restarts after game over or reaching home.
 function start() {
   if (game.state === "title") newRun(true);
-  else if (game.state === "over" && game.overT > CFG.overInputDelay) newRun(false);
+  else if ((game.state === "over" || game.state === "home") && game.endT > CFG.endInputDelay) newRun(false);
 }
 
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
 function newRun(showHint) {
-  Object.assign(game, { state: "run", hintTimer: showHint ? 4 : 0, hits: 0, flash: 0, injured: 0, stumble: 0, overT: 0 });
+  Object.assign(game, { state: "run", hintTimer: showHint ? 4 : 0, hits: 0, flash: 0, injured: 0, stumble: 0, endT: 0, level: -1, banner: 0 });
   runner.lane = 0; runner.x = 0;
-  Peds.reset({
-    laneWidth: CFG.laneWidth, spawnZ: CFG.drawDistance, firstRowZ: CFG.pedFirstRow,
-    walkSpeed: CFG.pedWalk, gapMin: CFG.pedGapMin, gapMax: CFG.pedGapMax,
-    twoLaneChance: CFG.pedTwoLane, seed: (Math.random() * 1e9) | 0,
+  const seed = (Math.random() * 1e9) | 0;
+  Level.start({
+    roll: ROLL, seed, levelLength: CFG.levelSeconds * CFG.baseSpeed, types: ["sidewalk"],
+    firstRowAt: CFG.firstRowAt, startClear: CFG.levelStartClear, endClear: CFG.levelEndClear,
+    spawnZ: CFG.drawDistance, gapMin: CFG.rowGapMin, gapMax: CFG.rowGapMax, twoLaneChance: CFG.twoLaneChance,
+    topSpeed: CFG.baseSpeed * CFG.topSpeedMul, reactTime: CFG.reactTime, laneTime: CFG.laneTime,
   });
+  Peds.reset({ laneWidth: CFG.laneWidth, walkSpeed: CFG.pedWalk, seed: seed ^ 0x5bd1e995 });
 }
 window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") moveLane(-1);
@@ -181,12 +200,13 @@ function update(dt) {
   // target speed: stumble < limping < full run. Speed eases toward it, so the bump reads as a
   // sudden check followed by a slow recovery rather than a jump.
   let target = 5;                                          // title screen jogs slowly
-  if (game.state === "over") target = 0;                   // he gives up and stops
+  if (game.state === "over" || game.state === "home") target = 0;   // the run is over: he stops
   else if (game.state === "run") {
     target = CFG.baseSpeed * (game.stumble > 0 ? CFG.stumbleSpeed : game.injured > 0 ? CFG.injuredSpeed : 1);
   }
   const ease = game.stumble > 0 ? 12 : CFG.speedEase;      // brake hard, recover gently
-  if (game.state === "over") game.overT += dt;
+  if (game.state === "over" || game.state === "home") game.endT += dt;
+  game.banner = Math.max(0, game.banner - dt);
   game.speed += (target - game.speed) * Math.min(1, dt * ease);
   game.dist += game.speed * dt;
   game.hintTimer = Math.max(0, game.hintTimer - dt);
@@ -196,12 +216,17 @@ function update(dt) {
   Hrishi.update(dt, game.speed, targetX - runner.x, hurtAmount());
   game.flash = Math.max(0, game.flash - dt);
   if (game.state === "run") {
+    // the director hands out the hazard rows that are now spawnZ ahead
+    for (const row of Level.update(game.speed * dt)) Peds.spawn(row.z, row.lanes, row.id);
+    const lv = Level.state();
+    if (lv.home) { game.state = "home"; game.endT = 0; game.injured = 0; }
+    else if (lv.index !== game.level) { game.level = lv.index; game.banner = CFG.bannerTime; }
     Peds.update(dt, game.speed);
     // collide against where Hrishi actually is (runner.x), not the lane he's heading for
     const ped = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth, camH);
     if (ped) onHit(ped);
-  } else if (game.state === "over") {
-    Peds.update(dt, game.speed, false);                    // everyone stops; the thrown one still lands
+  } else if (game.state === "over" || game.state === "home") {
+    Peds.update(dt, game.speed, false);                    // everyone stops; a thrown one still lands
   }
 }
 
@@ -213,7 +238,7 @@ function onHit(ped) {
   game.stumble = CFG.stumbleTime;
   Hrishi.stumble(CFG.stumbleTime);
   if (game.injured > 0) {
-    game.state = "over"; game.overT = 0;
+    game.state = "over"; game.endT = 0;
     game.injured = 0;                                      // the hurt bar and blinking stop
   } else {
     game.injured = CFG.injuredTime;
@@ -378,8 +403,11 @@ function drawUI() {
   } else if (game.hintTimer > 0 && game.injured <= 0) {   // the hurt bar takes priority
     drawHintText();
   }
+  if (game.state === "run") drawProgress();
+  if (game.state === "run" && game.banner > 0) drawBanner();
   if (game.state === "run" && game.injured > 0) drawInjuredBar();
-  if (game.state === "over") drawGameOver();
+  if (game.state === "over") drawEndScreen("You didn't make it home", "Two bumps in a row. Hrishi needs a moment.", progressText(), "try again");
+  if (game.state === "home") drawEndScreen("Home!", "Hrishi made it home.", `${ROLL} of ${ROLL} level${ROLL > 1 ? "s" : ""}`, "run again");
   if (game.flash > 0) {
     // red glow around the screen edges, fading out
     const a = game.flash / CFG.hitFlash, r = Math.hypot(W, H) / 2;
@@ -389,27 +417,71 @@ function drawUI() {
   }
 }
 
-function drawGameOver() {
-  const a = clamp((game.overT - CFG.overFadeIn) / 0.5, 0, 1);
+// Game over and home share one screen layout: title, line, how far he got, restart prompt.
+function drawEndScreen(title, line, detail, again) {
+  const a = clamp((game.endT - CFG.endFadeIn) / 0.5, 0, 1);
   if (a <= 0) return;
   ctx.fillStyle = `rgba(10,10,20,${0.55 * a})`; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = `rgba(255,255,255,${a})`;
   ctx.font = `800 ${Math.min(W * 0.075, 48)}px system-ui, sans-serif`;
-  ctx.fillText("You didn't make it home", W / 2, H * 0.4);
+  ctx.fillText(title, W / 2, H * 0.4);
   ctx.font = `400 ${Math.min(W * 0.04, 18)}px system-ui, sans-serif`;
   ctx.fillStyle = `rgba(255,255,255,${0.85 * a})`;
-  ctx.fillText("Two bumps in a row. Hrishi needs a moment.", W / 2, H * 0.45);
-  if (game.overT > CFG.overInputDelay) {
+  ctx.fillText(line, W / 2, H * 0.45);
+  ctx.fillText(detail, W / 2, H * 0.48);
+  if (game.endT > CFG.endInputDelay) {
     const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
     ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
     ctx.fillStyle = `rgba(255,255,255,${pulse * a})`;
-    ctx.fillText("Tap or press Space to try again", W / 2, H * 0.53);
+    ctx.fillText(`Tap or press Space to ${again}`, W / 2, H * 0.53);
   }
 }
 
-// Draining bar at the top: how long until Hrishi is safe again.
+// "Made it 1 of 3 levels" for the game-over screen: levels fully cleared.
+function progressText() {
+  const done = Level.state().index;
+  return `Made it ${done} of ${ROLL} level${ROLL > 1 ? "s" : ""}`;
+}
+
+// Top of the screen: "Level 2 / 5" and one bar segment per level, with a little house at the end.
+function hudTop() { return Math.max(12, H * 0.02); }
+function drawProgress() {
+  const lv = Level.state(), y = hudTop();
+  const w = Math.min(W * 0.62, 320), x = (W - w) / 2 - 10, gap = 4, h = 7;
+  ctx.fillStyle = "#fff"; ctx.font = `700 ${Math.min(W * 0.038, 15)}px system-ui, sans-serif`;
+  ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 4;
+  ctx.fillText(`Level ${lv.index + 1} / ${lv.count}`, W / 2, y + 12);
+  ctx.shadowBlur = 0;
+  const seg = (w - gap * (lv.count - 1)) / lv.count, by = y + 20;
+  for (let i = 0; i < lv.count; i++) {
+    const sx = x + i * (seg + gap), fill = i < lv.index ? 1 : i === lv.index ? lv.levelFrac : 0;
+    ctx.fillStyle = "rgba(20,20,30,0.45)"; ctx.beginPath(); ctx.roundRect(sx, by, seg, h, 3); ctx.fill();
+    if (fill > 0) { ctx.fillStyle = "#ffd166"; ctx.beginPath(); ctx.roundRect(sx, by, Math.max(h, seg * fill), h, 3); ctx.fill(); }
+  }
+  // house: square body and a roof, just past the bar's end
+  const hx = x + w + 12, hy = by + h, s = 11;
+  ctx.fillStyle = "#ffd166"; ctx.strokeStyle = "rgba(20,20,30,0.6)"; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(hx - s * 0.7, hy - s * 0.55); ctx.lineTo(hx, hy - s * 1.25); ctx.lineTo(hx + s * 0.7, hy - s * 0.55);
+  ctx.lineTo(hx + s * 0.5, hy - s * 0.55); ctx.lineTo(hx + s * 0.5, hy); ctx.lineTo(hx - s * 0.5, hy); ctx.lineTo(hx - s * 0.5, hy - s * 0.55);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+}
+
+// "Level 2 / 5 · Busy sidewalk", fading in and out at the start of each level.
+function drawBanner() {
+  const t = CFG.bannerTime - game.banner, a = Math.min(1, t / 0.3, game.banner / 0.5);
+  const lv = Level.state();
+  ctx.fillStyle = `rgba(255,255,255,${a})`;
+  ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 8;
+  ctx.font = `800 ${Math.min(W * 0.09, 52)}px system-ui, sans-serif`;
+  ctx.fillText(`Level ${lv.index + 1}`, W / 2, H * 0.26);
+  ctx.font = `500 ${Math.min(W * 0.045, 20)}px system-ui, sans-serif`;
+  ctx.fillText(LEVEL_NAMES[lv.type] || lv.type, W / 2, H * 0.26 + Math.min(W * 0.07, 34));
+  ctx.shadowBlur = 0;
+}
+
+// Draining bar under the progress bar: how long until Hrishi is safe again.
 function drawInjuredBar() {
-  const w = Math.min(W * 0.5, 260), h = 8, x = (W - w) / 2, y = H * 0.05;
+  const w = Math.min(W * 0.5, 260), h = 8, x = (W - w) / 2, y = hudTop() + 44;
   ctx.fillStyle = "rgba(20,10,10,0.45)";
   ctx.beginPath(); ctx.roundRect(x - 2, y - 2, w + 4, h + 4, 6); ctx.fill();
   ctx.fillStyle = "#e0453a";
@@ -422,7 +494,7 @@ function drawInjuredBar() {
 function drawHintText() {
   ctx.fillStyle = `rgba(255,255,255,${Math.min(1, game.hintTimer)})`;
   ctx.font = `600 ${Math.min(W * 0.045, 20)}px system-ui, sans-serif`;
-  ctx.fillText("← → or swipe to change lanes", W / 2, H * 0.12);
+  ctx.fillText("← → or swipe to change lanes", W / 2, hudTop() + 62);
 }
 
 function render() {

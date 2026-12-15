@@ -2,9 +2,10 @@
 // PEDS — pedestrians walking toward Hrishi on the busy sidewalk level.
 //
 //   reset(opts)   clear everyone; opts come from the game's CONFIG
+//   spawn(z, lanes, row)
+//                 put one pedestrian in each of `lanes` (-1 / 0 / 1) at distance z
 //   update(dt, roadSpeed, walking = true)
-//                 move everyone toward the camera, spawn new rows far away,
-//                 drop the ones that passed behind the camera.
+//                 move everyone toward the camera, drop the ones behind the camera.
 //                 walking = false: everyone stops in place (game over); the road still carries them
 //   draw(ctx, ped, screenX, screenY, scale, hazeRGB, hazeAmount)
 //                 one front-facing clipart figure, feet at (screenX, screenY)
@@ -16,21 +17,16 @@
 // Like js/hrishi.js, nothing here reads game globals. World units are metres,
 // z = distance in front of the camera.
 //
-// ROWS: pedestrians spawn in rows. A row blocks 1 or 2 of the 3 lanes, never 3,
-// and everyone walks at the same speed, so rows never merge: "there is always
-// one free lane" holds by construction, without checking anything later.
+// WHERE pedestrians appear is decided by js/level.js (free-lane and reaction-time rules).
+// Everyone walks at the same speed, so rows handed out in order never merge.
 // =====================================================================
 const Peds = (() => {
   "use strict";
 
   const OPT = {
     laneWidth: 2.2,
-    spawnZ: 90,          // rows appear this far ahead (inside the fog)
-    firstRowZ: 60,       // first row after reset, so the player gets a moment
     walkSpeed: 1.4,      // m/s toward the camera, on top of the road speed
-    gapMin: 18, gapMax: 25,   // metres between rows
-    twoLaneChance: 0.45, // chance a row blocks 2 lanes instead of 1
-    seed: 1,
+    seed: 1,             // looks only (colours, height, hair); positions come from js/level.js
     // bumped: thrown up and toward the camera, tumbling, out past the side of the screen
     flySide: 2.4,        // m/s sideways, away from Hrishi
     flyToward: 6,        // m/s toward the camera (slower than the road: stays on screen longer)
@@ -61,24 +57,18 @@ const Peds = (() => {
   const LINE = hex("#1d1c22"), EYE = hex("#1d1c22");
 
   const list = [];
-  let nextRowZ = 0, rowId = 0;
 
   function reset(opts) {
     Object.assign(OPT, opts || {});
     seed = OPT.seed | 0;
     list.length = 0;
-    rowId = 0;
-    nextRowZ = OPT.firstRowZ;
   }
 
-  function spawnRow(z) {
-    const lanes = [-1, 0, 1];
-    for (let i = 2; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [lanes[i], lanes[j]] = [lanes[j], lanes[i]]; }
-    const count = rnd() < OPT.twoLaneChance ? 2 : 1;
-    for (let k = 0; k < count; k++) {
+  function spawn(z, lanes, row = 0) {
+    for (const lane of lanes) {
       list.push({
-        row: rowId, lane: lanes[k],
-        x: lanes[k] * OPT.laneWidth + (rnd() - 0.5) * 0.3,  // not perfectly centred: looks less robotic
+        row, lane,
+        x: lane * OPT.laneWidth + (rnd() - 0.5) * 0.3,       // not perfectly centred: looks less robotic
         z: z + (rnd() - 0.5) * 1.2,
         phase: rnd(),                                        // walk cycles out of step
         size: 0.94 + rnd() * 0.12,                           // a little height variety
@@ -88,7 +78,6 @@ const Peds = (() => {
         hit: false, knock: 0, vx: 0, vy: 0, y: 0, dir: 0,    // set when Hrishi bumps into them
       });
     }
-    rowId++;
   }
 
   function update(dt, roadSpeed, walking = true) {
@@ -109,12 +98,6 @@ const Peds = (() => {
     }
     // drop the ones behind the camera (array is small, so filtering in place is fine)
     for (let i = list.length - 1; i >= 0; i--) if (list[i].z < 0.5) list.splice(i, 1);
-    // keep the road ahead filled with rows
-    nextRowZ -= closing * dt;
-    while (nextRowZ < OPT.spawnZ) {
-      spawnRow(nextRowZ);
-      nextRowZ += OPT.gapMin + rnd() * (OPT.gapMax - OPT.gapMin);
-    }
   }
 
   // ---------------- COLLISION ----------------
@@ -239,5 +222,5 @@ const Peds = (() => {
     ctx.restore();
   }
 
-  return { reset, update, collide, draw, list };
+  return { reset, spawn, update, collide, draw, list };
 })();
