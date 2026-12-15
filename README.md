@@ -5,7 +5,13 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 - Design doc: https://claude.ai/artifact/M9rV6cimqjdxadvc5FRvNz
 - Run locally: open `index.html` in a browser. No build step, no dependencies.
 
-## Code map (index.html)
+## Code map
+
+`js/hrishi.js`: the player character. Proportions, leg IK, gait cycle with feet locked to the road, contoured shaded drawing. The game only calls `Hrishi.update(dt, speed, laneOffset)` and `Hrishi.draw(ctx, x, y, scale)`.
+
+`tools/pose-sheet.html`: dev tool that renders one stride frame by frame (`?speed=14`).
+
+### index.html
 | Section | What it does |
 |---|---|
 | CONFIG | Every tunable number (speeds, sizes, distances) |

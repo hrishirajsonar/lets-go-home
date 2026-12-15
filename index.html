@@ -16,6 +16,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<script src="js/hrishi.js"></script>
 <script>
 "use strict";
 
@@ -145,6 +146,7 @@ function update(dt) {
   // ease toward the target lane instead of teleporting
   const targetX = runner.lane * CFG.laneWidth;
   runner.x += (targetX - runner.x) * Math.min(1, dt * CFG.laneLerp);
+  Hrishi.update(dt, game.speed, targetX - runner.x);
 }
 
 // =====================================================================
@@ -241,166 +243,11 @@ function drawPole(p) {
   ctx.fillRect(arm.x - 0.25 * base.s, arm.y, 0.5 * base.s, 0.12 * base.s);
 }
 
-// =====================================================================
-// THE RUNNER — a tiny skeleton animated with a real run cycle, drawn in
-// an outlined comic style. Seen from behind, slightly from above.
-// Local coords: x = right, y = up, z = forward (away from camera). Metres.
-// =====================================================================
-const LOOK = {
-  outline: "#17151c",
-  skin: "#b97a50", skinDark: "#9a6140",
-  hair: "#19120e",
-  jacket: "#56613d", jacketDark: "#434c2f", lining: "#ee7d2f", patch: "#e9d9b0",
-  tee: "#f3f0e8",
-  pants: "#22232c", pantsLight: "#2f313c",
-  shoe: "#f5f5f2", shoeStripe: "#d6352b", sole: "#c9a57a",
-  phones: "#d6352b", phonesDark: "#7c1d18",
-};
-const DEPTH_TILT = 0.12;   // camera looks down: things further forward appear higher
-
+// The runner lives in js/hrishi.js. The game only tells him how fast the road moves
+// and how far he still has to go to reach his lane, then where to stand on screen.
 function drawRunner() {
-  const p = project(runner.x, 0, CFG.playerZ), s = p.s * 1.12;
-  const phase = game.dist * 0.85;                       // stride clock
-  const amp = game.state === "run" ? 1 : 0.7;           // softer jog on the title screen
-  const bob = 0.035 * Math.cos(phase * 2);              // body rises twice per stride
-  const toGo = runner.lane * CFG.laneWidth - runner.x;  // how much lane change is left
-  const lean = clamp(toGo * 0.09, -0.22, 0.22);
-  const look = clamp(toGo * 0.03, -0.03, 0.03);         // head glances toward the new lane
-  const twist = 0.05 * Math.sin(phase) * amp;           // shoulders counter-rotate
-
-  // local 3D point -> screen offset from the runner's feet
-  const P = (x, y, z) => ({ x: x * s, y: -(y + z * DEPTH_TILT) * s, z });
-
-  // outlined capsule: dark stroke first, colour on top
-  const seg = (a, b, w, color) => {
-    ctx.lineCap = "round";
-    ctx.strokeStyle = LOOK.outline; ctx.lineWidth = (w + 0.04) * s;
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    ctx.strokeStyle = color; ctx.lineWidth = w * s;
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-  };
-  const blob = (c, rx, ry, color, rot = 0) => {
-    ctx.fillStyle = color; ctx.strokeStyle = LOOK.outline; ctx.lineWidth = 0.025 * s;
-    ctx.beginPath(); ctx.ellipse(c.x, c.y, rx * s, ry * s, rot, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  };
-
-  // ---- legs: thigh swings, knee folds hardest while the leg recovers forward
-  const legs = [-1, 1].map((side) => {
-    const ph = phase + (side > 0 ? Math.PI : 0);
-    const thigh = 0.62 * Math.sin(ph) * amp;
-    const flex = 0.15 + 1.35 * Math.max(0, Math.cos(ph)) * amp;
-    const hip = { x: side * 0.1, y: 0.88 + bob, z: 0 };
-    const knee = { x: side * 0.09, y: hip.y - 0.44 * Math.cos(thigh), z: 0.44 * Math.sin(thigh) };
-    const ank = { x: side * 0.055, y: knee.y - 0.44 * Math.cos(thigh - flex), z: knee.z + 0.44 * Math.sin(thigh - flex) };
-    return { side, hip, knee, ank, kicked: ank.z < knee.z - 0.18 };
-  });
-
-  // ---- arms: swing opposite to the same-side leg, elbows bent ~80°
-  const arms = [-1, 1].map((side) => {
-    const ph = phase + (side > 0 ? Math.PI : 0);
-    const a = -0.65 * Math.sin(ph) * amp;
-    const sh = { x: side * 0.24, y: 1.41 + bob, z: side * twist };
-    const el = { x: side * 0.29, y: sh.y - 0.28 * Math.cos(a), z: sh.z + 0.28 * Math.sin(a) };
-    const hd = { x: side * 0.25, y: el.y - 0.25 * Math.cos(a + 1.0), z: el.z + 0.25 * Math.sin(a + 1.0) };
-    return { side, sh, el, hd };
-  });
-
-  const drawLeg = (L) => {
-    const h = P(L.hip.x, L.hip.y, L.hip.z), k = P(L.knee.x, L.knee.y, L.knee.z), a = P(L.ank.x, L.ank.y, L.ank.z);
-    seg(h, k, 0.17, LOOK.pants);
-    seg(k, a, 0.14, LOOK.pants);
-    ctx.strokeStyle = LOOK.pantsLight; ctx.lineWidth = 0.03 * s;        // seam highlight
-    ctx.beginPath(); ctx.moveTo(h.x + L.side * 0.04 * s, h.y); ctx.lineTo(k.x + L.side * 0.035 * s, k.y); ctx.stroke();
-    if (L.kicked) {                                                      // sole faces the camera
-      blob({ x: a.x, y: a.y + 0.02 * s }, 0.075, 0.12, LOOK.sole);
-      ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = 0.015 * s;
-      for (let t = -0.06; t <= 0.06; t += 0.04) { ctx.beginPath(); ctx.moveTo(a.x - 0.05 * s, a.y + (0.02 + t) * s); ctx.lineTo(a.x + 0.05 * s, a.y + (0.02 + t) * s); ctx.stroke(); }
-    } else {                                                             // heel of the sneaker
-      blob({ x: a.x, y: a.y - 0.01 * s }, 0.09, 0.065, LOOK.shoe);
-      ctx.fillStyle = LOOK.sole; ctx.fillRect(a.x - 0.08 * s, a.y + 0.03 * s, 0.16 * s, 0.025 * s);
-      ctx.strokeStyle = LOOK.shoeStripe; ctx.lineWidth = 0.022 * s;
-      ctx.beginPath(); ctx.moveTo(a.x - 0.05 * s, a.y - 0.03 * s); ctx.lineTo(a.x + 0.05 * s, a.y + 0.0 * s); ctx.stroke();
-    }
-  };
-
-  const drawArm = (A) => {
-    const sh = P(A.sh.x, A.sh.y, A.sh.z), el = P(A.el.x, A.el.y, A.el.z), hd = P(A.hd.x, A.hd.y, A.hd.z);
-    seg(sh, el, 0.15, LOOK.jacket);
-    seg(el, hd, 0.13, LOOK.jacket);
-    const cuff = { x: el.x + (hd.x - el.x) * 0.8, y: el.y + (hd.y - el.y) * 0.8 };
-    seg(cuff, { x: el.x + (hd.x - el.x) * 0.86, y: el.y + (hd.y - el.y) * 0.86 }, 0.14, LOOK.jacketDark);
-    blob(hd, 0.06, 0.06, LOOK.skin);                                      // fist
-  };
-
-  const drawTorso = () => {
-    const y0 = 0.84 + bob, y1 = 1.43 + bob;
-    const pt = (x, y, z) => P(x, y, z);
-    // tee peeking under the jacket
-    const t1 = pt(-0.17, y0 - 0.04, 0), t2 = pt(0.17, y0 + 0.04, 0);
-    ctx.fillStyle = LOOK.tee; ctx.fillRect(t1.x, t2.y, t2.x - t1.x, t1.y - t2.y);
-    // jacket body (shoulders twist against hips)
-    const pts = [pt(-0.19, y0, 0), pt(0.19, y0, 0), pt(0.27, y1 - 0.04, -twist), pt(0.08, y1 + 0.06, -twist), pt(-0.08, y1 + 0.06, twist), pt(-0.27, y1 - 0.04, twist)];
-    ctx.fillStyle = LOOK.jacket; ctx.strokeStyle = LOOK.outline; ctx.lineWidth = 0.035 * s; ctx.lineJoin = "round";
-    ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); ctx.fill(); ctx.stroke();
-    // ribbed hem
-    const h1 = pt(-0.19, y0 + 0.07, 0), h2 = pt(0.19, y0, 0);
-    ctx.fillStyle = LOOK.jacketDark; ctx.fillRect(h1.x, h1.y, h2.x - h1.x, h2.y - h1.y);
-    // back seam + shoulder yoke
-    const c1 = pt(0, y0 + 0.07, 0), c2 = pt(0, y1 - 0.12, 0), yl = pt(-0.22, y1 - 0.1, twist), yr = pt(0.22, y1 - 0.1, -twist);
-    ctx.strokeStyle = LOOK.jacketDark; ctx.lineWidth = 0.02 * s;
-    ctx.beginPath(); ctx.moveTo(c1.x, c1.y); ctx.lineTo(c2.x, c2.y); ctx.moveTo(yl.x, yl.y); ctx.quadraticCurveTo(c2.x, c2.y + 0.04 * s, yr.x, yr.y); ctx.stroke();
-    // patch on the back: a little house — he's going home
-    const pc = pt(0, y1 - 0.24, 0);
-    blob(pc, 0.07, 0.07, LOOK.patch);
-    ctx.fillStyle = LOOK.lining;
-    ctx.beginPath(); ctx.moveTo(pc.x - 0.04 * s, pc.y); ctx.lineTo(pc.x, pc.y - 0.04 * s); ctx.lineTo(pc.x + 0.04 * s, pc.y); ctx.closePath(); ctx.fill();
-    ctx.fillRect(pc.x - 0.028 * s, pc.y, 0.056 * s, 0.035 * s);
-    // orange collar lining
-    const cl = pt(-0.09, y1 + 0.05, 0), cr = pt(0.09, y1 + 0.05, 0);
-    ctx.strokeStyle = LOOK.lining; ctx.lineWidth = 0.045 * s; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(cl.x, cl.y); ctx.quadraticCurveTo((cl.x + cr.x) / 2, cl.y + 0.035 * s, cr.x, cr.y); ctx.stroke();
-  };
-
-  const drawHead = () => {
-    const nb = P(look, 1.47 + bob, 0), ht = P(look * 2, 1.66 + bob, 0.02);
-    seg(nb, { x: nb.x, y: nb.y - 0.08 * s }, 0.1, LOOK.skinDark);                     // neck
-    // headphones resting around the neck
-    ctx.strokeStyle = LOOK.phones; ctx.lineWidth = 0.035 * s;
-    ctx.beginPath(); ctx.ellipse(nb.x, nb.y - 0.02 * s, 0.11 * s, 0.05 * s, 0, Math.PI, Math.PI * 2); ctx.stroke();
-    blob({ x: nb.x - 0.11 * s, y: nb.y }, 0.04, 0.05, LOOK.phonesDark);
-    blob({ x: nb.x + 0.11 * s, y: nb.y }, 0.04, 0.05, LOOK.phonesDark);
-    // ears
-    blob({ x: ht.x - 0.115 * s, y: ht.y + 0.01 * s }, 0.03, 0.045, LOOK.skin);
-    blob({ x: ht.x + 0.115 * s, y: ht.y + 0.01 * s }, 0.03, 0.045, LOOK.skin);
-    // head: skin, then the haircut clipped inside it (skin fade at the nape)
-    blob(ht, 0.115, 0.135, LOOK.skin);
-    ctx.save();
-    ctx.beginPath(); ctx.ellipse(ht.x, ht.y, 0.115 * s, 0.135 * s, 0, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = LOOK.hair; ctx.fillRect(ht.x - 0.2 * s, ht.y - 0.2 * s, 0.4 * s, 0.25 * s);
-    const fade = ctx.createLinearGradient(0, ht.y + 0.05 * s, 0, ht.y + 0.12 * s);
-    fade.addColorStop(0, "rgba(25,18,14,0.85)"); fade.addColorStop(1, "rgba(25,18,14,0)");
-    ctx.fillStyle = fade; ctx.fillRect(ht.x - 0.2 * s, ht.y + 0.05 * s, 0.4 * s, 0.07 * s);
-    ctx.restore();
-    // swept-up top
-    blob({ x: ht.x + 0.015 * s, y: ht.y - 0.12 * s }, 0.095, 0.045, LOOK.hair, -0.15);
-  };
-
-  // shadow on the road
-  ctx.fillStyle = "rgba(0,0,0,0.3)";
-  ctx.beginPath(); ctx.ellipse(p.x, p.y, 0.36 * s, 0.09 * s, 0, 0, Math.PI * 2); ctx.fill();
-
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  ctx.rotate(lean + 0.035 * Math.sin(phase) * amp);   // lean + hip sway
-  // draw order: what's further from the camera first
-  legs.sort((a, b) => b.knee.z - a.knee.z).forEach(drawLeg);
-  const pelvisA = P(-0.17, 0.95 + bob, 0), pelvisB = P(0.17, 0.82 + bob, 0);
-  ctx.fillStyle = LOOK.pants; ctx.fillRect(pelvisA.x, pelvisA.y, pelvisB.x - pelvisA.x, pelvisB.y - pelvisA.y);
-  arms.filter((A) => A.el.z > 0.02).forEach(drawArm);    // forward arm: hidden behind the back
-  drawTorso();
-  drawHead();
-  arms.filter((A) => A.el.z <= 0.02).forEach(drawArm);   // arm driving back: in front of the body
-  ctx.restore();
+  const p = project(runner.x, 0, CFG.playerZ);
+  Hrishi.draw(ctx, p.x, p.y, p.s * 1.05);
 }
 
 // Painter's algorithm: collect everything, draw farthest first so near things cover far things.
@@ -440,6 +287,9 @@ function drawUI() {
     const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
     ctx.fillStyle = `rgba(255,255,255,${pulse})`;
     ctx.fillText("Tap or press Space to start", W / 2, H * 0.48);
+    ctx.font = `400 ${Math.min(W * 0.04, 18)}px system-ui, sans-serif`;
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.fillText("Hrishi is heading home.", W / 2, H * 0.44);
   } else if (game.hintTimer > 0) {
     ctx.fillStyle = `rgba(255,255,255,${Math.min(1, game.hintTimer)})`;
     ctx.font = `600 ${Math.min(W * 0.045, 20)}px system-ui, sans-serif`;
