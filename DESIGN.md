@@ -52,6 +52,9 @@ Coins: 10 x roll x medal multiplier (bronze 1, silver 1.5, gold 2), only for rea
 - Length: 2-4 bars by roll plus an ending bar on the root: 5.5-12 s. The bike adds a bell ring-ring after bar 1 and on the last chord. The run time seeds the melody, so the same run always gives the same tune and different runs differ.
 - `node tools/tune-check.js` checks it as a score; `tools/tune.html` plays any run's tune and draws its piano roll.
 
+## Home screen (M5.3)
+Things arrive in order, so each gets its moment: the screen fades in (0.7 s), the medal pops and the tune starts (1.0 s), coins count up with a tick (1.4-2.3 s, at most one tick per 45 ms), the quote fades in (2.4 s). Under them: the medal line, time against par, best for the roll, bumps and the next medal to aim for. The coin total shows top left on the title screen. Quotes come from `js/quotes.js` (our own lines), never one of the last 5 shown.
+
 ## Visual style and tech
 - 2D canvas drawn as a pseudo-3D road (lanes meet at the horizon; `scale = focal / z`). Fixed camera; only the runner moves between lanes.
 - Sky moves from afternoon to sunset to dusk as Hrishi nears home (time of day = share of the route done). Three keyframes (`SKY_KEYS`) hold sky, haze, sun height and colour, a light colour, lit-window share and lamp brightness; values blend between them. The light colour multiplies every material colour (scenery, pedestrians, barriers, Hrishi); things that give off light (lit windows, streetlights, barricade lamps) skip it. Back on the title screen a new afternoon fades in.
@@ -159,10 +162,10 @@ Coins: 10 x roll x medal multiplier (bronze 1, silver 1.5, gold 2), only for rea
   - [x] M4.2 Riding pose: Hrishi pedals using his leg IK, hands on the bars, getting on and off blends
   - [x] M4.3 Police chase: a hit on the bike starts a 5 s chase (car, lights, bar); one danger timer; "Caught"
   - [x] M4.4 Medals: gold under par, silver clean, bronze home; best medal per roll on the title
-- [ ] M5 Home: coins, quote, generated homecoming tune
+- [x] M5 Home: coins, quote, generated homecoming tune
   - [x] M5.1 Sound: js/audio.js, switched on by the first tap, mute button, effects, siren
   - [x] M5.2 Homecoming tune: js/tune.js composes it from the run; Node test and tune lab
-  - [ ] M5.3 Coins and quote: coins counting up, saved total on the title, our own quotes, home screen rearranged
+  - [x] M5.3 Coins and quote: coins counting up, saved total on the title, our own quotes, home screen rearranged
 - [ ] M6 Polish and deploy: shareable link, phone test
   - Later: daily challenge (seed from the date: same roll and street for everyone) with a Wordle-style share line
 

@@ -18,6 +18,7 @@
 <canvas id="game"></canvas>
 <script src="js/audio.js"></script>
 <script src="js/tune.js"></script>
+<script src="js/quotes.js"></script>
 <script src="js/hrishi.js"></script>
 <script src="js/pedestrians.js"></script>
 <script src="js/barriers.js"></script>
@@ -73,6 +74,8 @@ const CFG = {
   // after a bump (M2.3)
   injuredTime: 4,      // seconds Hrishi limps; a second bump inside this window ends the run (M2.4)
   medalMargin: 0.5,    // gold needs a time this many seconds under par (M4.4)
+  coinsPerLevel: 10,   // coins for reaching home = this x roll x medal multiplier (M5.3)
+  coinMedalMul: [1, 1.5, 2],      // bronze, silver, gold
   chaseTime: 5,        // seconds of police chase after a bump on the bike; a second bump inside it: "Caught" (M4.3)
   injuredSpeed: 0.6,   // road speed while limping, times baseSpeed
   stumbleTime: 0.55,   // seconds of the bump stumble
@@ -120,7 +123,8 @@ let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 // state: "title" -> "run" -> "over" (two bumps) or "home" (all levels cleared)
 // state: "title" (roll the die) -> "run" -> "over" (two bumps) or "home" (all levels) -> "title"
 const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, stumble: 0, endT: 0,
-               danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt", medal: 0, newMedal: false, stung: false, tuned: false, diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
+               danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt", medal: 0, newMedal: false, stung: false, tuned: false,
+               coins: 0, coinTotal: 0, coinShown: 0, lastTick: 0, quote: "", diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
                level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false, tod: 0,
                ride: 0, bikeUsed: false };          // ride = metres of bike ride left
 const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zone" };
@@ -219,7 +223,7 @@ function toTitle() {
 
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
 function newRun(roll) {
-  Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt", stung: false, tuned: false,
+  Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt", stung: false, tuned: false, coins: 0, coinShown: 0,
                         level: -1, banner: 0, roll, runTime: 0, best: null, newBest: false, ride: 0, bikeUsed: false });
   game.runs++;
   runner.lane = 0; runner.x = 0;
@@ -312,6 +316,14 @@ function update(dt) {
   Sound.siren((game.state === "run" && game.danger > 0 && game.dangerKind === "police")
            || (game.state === "over" && game.overKind === "police" && game.endT < 2.5));
   if (game.state === "over" && !game.stung && game.endT > 0.45) { game.stung = true; Sound.sting(); }
+  // coins count up after the medal, ticking (at most one tick per 45 ms, so it doesn't buzz)
+  if (game.state === "home") {
+    const shown = Math.floor(game.coins * clamp((game.endT - HOME.coinsAt) / HOME.coinsFor, 0, 1));
+    if (shown > game.coinShown) {
+      game.coinShown = shown;
+      if (game.time - game.lastTick > 0.045) { game.lastTick = game.time; Sound.tick(); }
+    }
+  }
   // the homecoming tune starts as the medal pops in (js/tune.js writes it, js/audio.js plays it)
   if (game.state === "home" && !game.tuned && game.endT > CFG.endFadeIn + 0.3) {
     game.tuned = true;
@@ -408,6 +420,20 @@ function loadMedal(roll) {
 }
 function saveMedal(roll, m) { try { localStorage.setItem("lgh.medal.roll" + roll, String(m)); } catch {} }
 
+// COINS (M5.3): only for reaching home. coinsPerLevel x roll x medal multiplier, so a higher
+// roll always pays more and gold pays double bronze. The running total is saved.
+const coinsFor = (roll, medal) => Math.round(CFG.coinsPerLevel * roll * CFG.coinMedalMul[medal - 1]);
+function loadCoins() { try { return parseInt(localStorage.getItem("lgh.coins")) || 0; } catch { return 0; } }
+function saveCoins(n) { try { localStorage.setItem("lgh.coins", String(n)); } catch {} }
+// QUOTE: a line from js/quotes.js, not one of the last 5 shown (remembered in the browser)
+function nextQuote() {
+  let recent = [];
+  try { recent = JSON.parse(localStorage.getItem("lgh.quotes.recent")) || []; } catch {}
+  const q = Quotes.pick(recent);
+  try { localStorage.setItem("lgh.quotes.recent", JSON.stringify([...recent, q.index].slice(-5))); } catch {}
+  return q.text;
+}
+
 function finishRun() {
   game.state = "home"; game.endT = 0; game.danger = 0;
   const prev = loadBest(game.roll);
@@ -418,6 +444,11 @@ function finishRun() {
   const prevMedal = loadMedal(game.roll);
   game.newMedal = game.medal > prevMedal;
   if (game.newMedal) saveMedal(game.roll, game.medal);
+  game.coins = coinsFor(game.roll, game.medal);
+  game.coinTotal = loadCoins() + game.coins;
+  saveCoins(game.coinTotal);
+  game.coinShown = 0;
+  game.quote = nextQuote();
 }
 
 // 94.37 -> "1:34.4"
@@ -656,14 +687,7 @@ function drawUI() {
   if (game.state === "run" && game.danger > 0) drawDangerBar();
   if (game.state === "over" && game.overKind === "police") drawEndScreen("Caught", ["The police caught up with Hrishi.", progressText()], "roll again");
   else if (game.state === "over") drawEndScreen("You didn't make it home", ["Two bumps in a row. Hrishi needs a moment.", progressText()], "roll again");
-  if (game.state === "home") {
-    drawEndScreen("Home!", homeLines(), "roll again");
-    const k = clamp((game.endT - CFG.endFadeIn - 0.3) / 0.35, 0, 1);   // pops in just after the screen
-    if (k > 0) {
-      const pop = 1 + 0.25 * Math.sin(Math.PI * k);        // overshoots, then settles
-      drawMedal(W / 2, H * 0.3, Math.min(W * 0.07, 38) * pop, game.medal, k);
-    }
-  }
+  if (game.state === "home") drawHomeScreen();
   if (game.flash > 0) {
     // red glow around the screen edges, fading out
     const a = game.flash / CFG.hitFlash, r = Math.hypot(W, H) / 2;
@@ -676,6 +700,15 @@ function drawUI() {
 // Title: name, the die, and what a tap does next.
 function drawTitle() {
   ctx.fillStyle = "rgba(10,10,20,0.45)"; ctx.fillRect(0, 0, W, H);
+  const coins = loadCoins();
+  if (coins > 0) {                                         // coin total, top left (the speaker is top right)
+    const r = Math.min(W * 0.03, 13), y = hudTop() + 13;
+    drawCoin(12 + r, y, r);
+    ctx.save(); ctx.textAlign = "left"; ctx.fillStyle = "#ffd166";
+    ctx.font = `700 ${Math.min(W * 0.042, 18)}px system-ui, sans-serif`;
+    ctx.fillText(String(coins), 12 + r * 2 + 8, y + 6);
+    ctx.restore();
+  }
   ctx.fillStyle = "#fff";
   ctx.font = `800 ${Math.min(W * 0.11, 72)}px system-ui, sans-serif`;
   ctx.fillText("LET'S GO HOME", W / 2, H * 0.2);
@@ -710,6 +743,77 @@ function drawTitle() {
     ctx.fillStyle = `rgba(255,255,255,${pulse})`;
     ctx.fillText("Tap or press Space to roll", W / 2, H * 0.48);
   }
+}
+
+// HOME SCREEN (M5.3), in the order things arrive (seconds after reaching home):
+//   0.7 screen fades in, 1.0 medal pops (and the tune starts), 1.4 coins count up,
+//   2.4 the quote fades in; the stats sit underneath from the start.
+const HOME = { medalAt: 1.0, coinsAt: 1.4, coinsFor: 0.9, quoteAt: 2.4 };
+function drawHomeScreen() {
+  const a = clamp((game.endT - CFG.endFadeIn) / 0.5, 0, 1);
+  if (a <= 0) return;
+  const big = Math.min(W * 0.075, 48), body = Math.min(W * 0.04, 18), small = Math.min(W * 0.034, 15);
+  ctx.fillStyle = `rgba(10,10,20,${0.6 * a})`; ctx.fillRect(0, 0, W, H);
+  // medal, popping in with an overshoot
+  const k = clamp((game.endT - HOME.medalAt) / 0.35, 0, 1);
+  if (k > 0) drawMedal(W / 2, H * 0.2, Math.min(W * 0.07, 38) * (1 + 0.25 * Math.sin(Math.PI * k)), game.medal, k);
+  ctx.fillStyle = `rgba(255,255,255,${a})`;
+  ctx.font = `800 ${big}px system-ui, sans-serif`;
+  ctx.fillText("Home!", W / 2, H * 0.3);
+  // coins: "+60" counting up, with a coin, then the new total
+  const c = clamp((game.endT - HOME.coinsAt) / 0.2, 0, 1);
+  if (c > 0) {
+    ctx.font = `800 ${big * 0.7}px system-ui, sans-serif`;
+    const label = `+${game.coinShown}`, tw = ctx.measureText(label).width, r = big * 0.27;
+    drawCoin(W / 2 - tw / 2 - r * 1.4, H * 0.365 - r * 0.75, r, c);
+    ctx.fillStyle = `rgba(255,209,102,${c})`;
+    ctx.fillText(label, W / 2 + r * 0.7, H * 0.365);
+    ctx.font = `500 ${small}px system-ui, sans-serif`;
+    ctx.fillStyle = `rgba(255,255,255,${0.7 * c})`;
+    ctx.fillText(`${game.coinTotal} coins in total`, W / 2, H * 0.365 + small * 1.6);
+  }
+  // the quote, in italics, wrapped to two lines at most
+  const qa = clamp((game.endT - HOME.quoteAt) / 0.6, 0, 1);
+  if (qa > 0) {
+    ctx.font = `italic 400 ${body}px Georgia, serif`;
+    ctx.fillStyle = `rgba(255,236,200,${qa})`;
+    wrapText(`“${game.quote}”`, Math.min(W * 0.82, 520)).forEach((line, i) => ctx.fillText(line, W / 2, H * 0.47 + i * body * 1.35));
+  }
+  // stats
+  ctx.font = `400 ${small}px system-ui, sans-serif`;
+  ctx.fillStyle = `rgba(255,255,255,${0.8 * a})`;
+  const lines = homeLines(), lh = small * 1.55, y0 = H * 0.56;
+  lines.forEach((line, i) => ctx.fillText(line, W / 2, y0 + i * lh));
+  if (game.endT > CFG.endInputDelay) {
+    const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
+    ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
+    ctx.fillStyle = `rgba(255,255,255,${pulse * a})`;
+    ctx.fillText("Tap or press Space to roll again", W / 2, y0 + lines.length * lh + 22);
+  }
+}
+
+// Split text into lines that fit `width` with the current font.
+function wrapText(text, width) {
+  const lines = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const test = line ? line + " " + word : word;
+    if (ctx.measureText(test).width > width && line) { lines.push(line); line = word; } else line = test;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// A coin: gold disc, darker rim, a raised inner ring.
+function drawCoin(cx, cy, r, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = "#c9962a"; ctx.fill(); ctx.strokeStyle = "#1d1c22"; ctx.lineWidth = Math.max(1, r * 0.1); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r * 0.74, 0, Math.PI * 2); ctx.fillStyle = "#f2c14e"; ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, cy, r * 0.45, 0, Math.PI * 2); ctx.strokeStyle = "#c9962a"; ctx.lineWidth = Math.max(1, r * 0.12); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx - r * 0.3, cy - r * 0.32, r * 0.14, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fill();
+  ctx.restore();
 }
 
 // Home screen lines: time against par, best for this roll, bumps.

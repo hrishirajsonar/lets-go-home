@@ -22,6 +22,8 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `js/tune.js`: composes the homecoming tune from the run as a list of notes (a score); `Sound.play` plays it. `Tune.compose({ roll, time, medal, bike })`. Pure, so `tools/tune-check.js` tests it in Node.
 
+`js/quotes.js`: our own homecoming lines (edit freely, about 70 characters at most); `Quotes.pick(recent)` skips the last few shown.
+
 `js/dice.js`: the die on the title screen. `Dice.roll(result)` starts the tumble (the game picks the result first; the animation is theatre), `Dice.update(dt)`, `Dice.draw(...)`, `Dice.phase`.
 
 `js/pedestrians.js`: pedestrians. Places people in the lanes `level.js` hands out, walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.spawn(z, lanes, row)`, `Peds.update(dt, roadSpeed, walking)`, `Peds.collide(...)`, `Peds.draw(...)` and reads `Peds.list`.
@@ -66,8 +68,8 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M4.2 Riding pose: pedals through the leg IK, hands on the bars, leaning with the bike; getting on and off blends
   - [x] M4.3 Police chase: a bump on the bike starts a 5 s chase (police car on his tail, flashing lights, bar); one danger timer for hurt and chase; "Caught"
   - [x] M4.4 Medals: gold beats par (needs the bike), silver no bumps, bronze home; best medal per roll on the title
-- [ ] M5 Home: coins, quote, homecoming tune
+- [x] M5 Home: coins, quote, homecoming tune
   - [x] M5.1 Sound: switched on by the first tap, mute button (speaker, top right, or M; saved), dice, bump, bike bell, level chime, game-over sting, siren in a chase
   - [x] M5.2 Homecoming tune: composed from the run (roll = length, medal = mood and tempo, bike = bell, time = melody), plays as the medal pops in
-  - [ ] M5.3 Coins and quote
+  - [x] M5.3 Coins and quote: 10 x roll x medal multiplier, counting up with ticks, total saved and shown on the title; a quote that doesn't repeat within 5 runs; home screen rearranged
 - [ ] M6 Polish and deploy
