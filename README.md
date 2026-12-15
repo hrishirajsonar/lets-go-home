@@ -2,7 +2,7 @@
 
 A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
-- Design doc: https://claude.ai/artifact/M9rV6cimqjdxadvc5FRvNz
+- Design notes: [DESIGN.md](DESIGN.md) (original doc on claude.ai: https://claude.ai/artifact/M9rV6cimqjdxadvc5FRvNz)
 - Run locally: open `index.html` in a browser. No build step, no dependencies.
 
 ## Code map

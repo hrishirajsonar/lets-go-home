@@ -1,0 +1,68 @@
+# Let's Go Home — design notes
+
+Copied from the design doc (claude.ai) so the repo carries its own context. Keep this file updated as decisions change.
+
+## Concept
+A 3-lane browser runner with a destination. At the start you roll a die: the number (1–6) is how many levels stand between Hrishi and home. Reach home and you get coins and a surprise. Two hits in a row end the run.
+
+## Core loop
+1. Roll a die → number of levels to home.
+2. Each level lasts ~30 s. Level types alternate: Sidewalk, Construction, Sidewalk, ...
+3. Speed rises about 5% per level, capped at 1.25 times base. Later levels get harder through obstacle density and patterns; there is always one free lane.
+4. Lane changes only (3 lanes): arrow keys / A-D on desktop, swipe on phone.
+5. No score ticking up during the run; progress shows as levels cleared out of the roll (e.g. 2 / 5).
+
+## Level types (v1)
+| Level type | Hazard | Tests |
+|---|---|---|
+| Busy sidewalk | Pedestrians walking toward Hrishi; from level 3 some sidestep between lanes | Reaction to moving targets |
+| Construction zone | Fixed barriers blocking lanes | Reading the road ahead |
+
+## Damage rule
+| State | First hit | Timer | Second hit during timer |
+|---|---|---|---|
+| On foot | Punched / trips; runs injured (limping walk, slower, red tint) | 4 s | Game over: "You didn't make it home" |
+| On the bike | Police chase starts (siren, flashing lights) | 5 s | Game over: "Caught" |
+
+Bike (v1's only vehicle): pickup in a lane, about 1.6 times faster for a limited ride. Risk comes from speed (less reaction time), never from random accidents.
+
+## Reward at home
+Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homecoming tune generated in the browser with Web Audio from the run (roll, time, bike used), and a quote from our own list. Later: saved coins + avatar shop, AI-generated music via a small backend (never an API key in the client).
+
+## Visual style and tech
+- 2D canvas drawn as a pseudo-3D road (lanes meet at the horizon; `scale = focal / z`). Fixed camera; only the runner moves between lanes.
+- Sky should move from afternoon to sunset to dusk as Hrishi nears home.
+- Everything drawn in code; no image files.
+- Plain HTML + JavaScript, no framework, no build step.
+
+## The character: Hrishi (`js/hrishi.js`)
+- Look: green hoodie (#496B57) with the hood down on his back, ribbed band and cuffs, navy pants (#303746), beige chunky sneakers (#D9D0BD), dark hair (#292B30). Seen from behind.
+- Upper body (hoodie, hood, hair, ears) is ONE fixed clipart drawing (`HOODIE`, `HOOD`, `HAIR_SHAPE` command lists) that rides on the body: follows the hips, bobs, sways.
+- Legs: two-bone IK; feet are locked to the road while planted (they move back at exactly road speed). Stride length scales with speed.
+- Arms: one smooth stride wave drives shoulders and arms; elbows always bent; arms always drawn at his sides (prevents hands popping).
+- Dev tools: `tools/pose-sheet.html?speed=14` (one stride frame by frame), `node tools/arm-smoothness.js` (hand motion per frame; spikes = popping).
+
+## Decision log
+| Decision | Why | Rejected |
+|---|---|---|
+| Keep the dice; it sets route length, two level types alternate | The dice is the game's identity | Six level types in v1 |
+| Higher roll = bigger reward | A high roll must not feel like a punishment | Re-roll; per-second score |
+| Lane changes only | Simple, works with swipes | Jump and slide |
+| Second hit inside a timer ends the run | One-hit death makes players quit | Instant game over |
+| Bike risk from speed, not random accidents | Random punishment feels unfair | Random accident chance |
+| Generated tune + quote as v1 surprise | Free, instant, unique | AI music API (cost, exposed key); memes (copyright) |
+| 2D pseudo-3D canvas, no framework | Looks 3D at a fraction of the effort; game loop stays visible | Three.js, Phaser |
+| Fixed camera | Following camera slid the whole street on phones | Camera follows runner |
+| Character upper body as one clipart piece | Cleaner, matches the reference art | Per-joint torso rebuilt every frame |
+| Character first, then game (plan B) | A decent runner with a game beats a perfect runner with nothing to do | Full animation-state system first |
+
+## Milestones
+- [x] M1 Road and runner (plus character rebuild)
+- [ ] M2 Pedestrians: spawning, collision, punch, injured limp (walk state), game over
+- [ ] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change
+- [ ] M4 Bike: pickup, speed boost, police chase
+- [ ] M5 Home: coins, quote, generated homecoming tune
+- [ ] M6 Polish and deploy: shareable link, phone test
+
+## Working style
+Hrishi is the product owner and co-developer. Teach while building: explain architecture, trade-offs and implementation choices. Small milestones, each working before the next. Challenge weak or overcomplicated ideas. Meaningful Git commits; keep this file and the README updated.
