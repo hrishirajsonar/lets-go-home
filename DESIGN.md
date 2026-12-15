@@ -12,6 +12,7 @@ A 3-lane browser runner with a destination. At the start you roll a die: the num
 4. Lane changes only (3 lanes): arrow keys / A-D on desktop, swipe on phone.
 5. No score ticking up during the run; progress shows as levels cleared out of the roll (e.g. 2 / 5).
 6. At home: run time against par (a clean run: levels x 30 s) and your best for that roll, saved in the browser. Time is game time (sum of dt), so slow devices aren't punished. Bumps cost ~2 s each; from M4 the bike can beat par.
+7. Medal at home (M4.4): gold = beat par by more than 0.5 s (only possible with the bike), silver = no bumps, bronze = made it home. Time decides first: a ride saves ~6.6 s, a bump costs ~2 s, so a bumpy bike run can still take gold. The home screen names the next medal to aim for; the best medal per roll is saved and shown on the title screen.
 
 ## Level types (v1)
 | Level type | Hazard | Tests |
@@ -84,6 +85,8 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Ridden bike drawn by the rig; parked bike by js/bike.js | From behind the bike sits both behind and in front of his legs, so only the rig can draw it in the right order; the parked one is a world object like a barrier | One bike module drawing both |
 | One danger timer for hurt and police chase | Same rule, one code path; edge cases (ride ending mid-chase, grabbing a bike while hurt) settle themselves | Two separate timers |
 | Police car seen as its hood at the screen bottom + light from the corners | From the high camera, a car right behind him is mostly off-screen; drawing it in the world keeps perspective and lane-following honest, and the corner glow stands in for the light bar | A full car drawn in screen space (would sit on top of the road in the wrong perspective) |
+| Medals: gold by time first, then silver by no bumps | Par is a clean run on foot, so beating it means using the bike well; bumps already cost time, so they don't need a second penalty at gold | Gold only for a clean bike run (too strict: one bump on a ride would wipe out the reward for taking the risk) |
+| Gold needs 0.5 s under par | A clean run on foot lands within hundredths of par either way; without a margin it could flicker between gold and silver | Strictly under par |
 | Siren and all sound in M5 | Audio needs a first tap and a mute button; build that once with the homecoming tune | Siren in M4 |
 | Generated tune + quote as v1 surprise | Free, instant, unique | AI music API (cost, exposed key); memes (copyright) |
 | 2D pseudo-3D canvas, no framework | Looks 3D at a fraction of the effort; game loop stays visible | Three.js, Phaser |
@@ -132,12 +135,11 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
   - [x] M3.3 Construction: fixed barriers (js/barriers.js), levels alternate
   - [x] M3.4 Difficulty: speed +5%/level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping from level 3
   - [x] M3.5 Sky: afternoon -> sunset -> dusk via a light colour applied to every colour; lit windows and streetlights
-- [ ] M4 Bike: pickup, speed boost, police chase
+- [x] M4 Bike: pickup, speed boost, police chase
   - [x] M4.1 Pickup and ride: js/bike.js, one bike per level, 1.6x for 250 m, ride bar; stretch planned at bike speed (Hrishi still runs: placeholder)
   - [x] M4.2 Riding pose: Hrishi pedals using his leg IK, hands on the bars, getting on and off blends
   - [x] M4.3 Police chase: a hit on the bike starts a 5 s chase (car, lights, bar); one danger timer; "Caught"
-  - [ ] M4.4 Medals: gold under par, silver clean, bronze home; best medal per roll on the title
-  - Later: medals against par (gold = under par, only possible with the bike; silver = clean; bronze = home)
+  - [x] M4.4 Medals: gold under par, silver clean, bronze home; best medal per roll on the title
 - [ ] M5 Home: coins, quote, generated homecoming tune
 - [ ] M6 Polish and deploy: shareable link, phone test
   - Later: daily challenge (seed from the date: same roll and street for everyone) with a Wordle-style share line

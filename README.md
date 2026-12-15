@@ -53,10 +53,10 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M3.3 Construction level: barricades and cones; levels alternate with the sidewalk
   - [x] M3.4 Difficulty: +5% speed per level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping pedestrians from level 3
   - [x] M3.5 Sky: afternoon -> sunset -> dusk along the route; windows and streetlights light up
-- [ ] M4 Bike and police chase
+- [x] M4 Bike and police chase
   - [x] M4.1 Pickup and ride: one bike per level, 1.6x speed for 250 m, ride bar; the director plans the road around a ride at bike speed
   - [x] M4.2 Riding pose: pedals through the leg IK, hands on the bars, leaning with the bike; getting on and off blends
   - [x] M4.3 Police chase: a bump on the bike starts a 5 s chase (police car on his tail, flashing lights, bar); one danger timer for hurt and chase; "Caught"
-  - [ ] M4.4 Medals
+  - [x] M4.4 Medals: gold beats par (needs the bike), silver no bumps, bronze home; best medal per roll on the title
 - [ ] M5 Home: coins, quote, homecoming tune
 - [ ] M6 Polish and deploy
