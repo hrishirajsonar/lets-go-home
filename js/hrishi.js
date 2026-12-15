@@ -99,8 +99,9 @@ const Hrishi = (() => {
     const ang = 2 * Math.PI * (phase - duty / 2);
     bob = -GAIT.bob * (0.5 + 0.5 * runAmt) * Math.cos(2 * ang);
     shift = -0.02 * Math.cos(ang);
-    const fl = clamp(feet[0].pos.z / Math.max(a, 0.2), -1.4, 1.4), fr = clamp(feet[1].pos.z / Math.max(a, 0.2), -1.4, 1.4);
-    yaw = (fl - fr) * 0.5;                                         // + when left leg is forward
+    // one smooth wave drives hips, shoulders and arms together (no kinks at foot contact)
+    const wave = Math.cos(2 * Math.PI * (phase - 0.08));            // +1 when the left leg is forward
+    yaw = wave * (0.6 + 0.4 * runAmt);
     lean += (GAIT.lean * runAmt - lean) * Math.min(1, dt * 4);
 
     // lane change: lean into it, head glances first
@@ -119,12 +120,18 @@ const Hrishi = (() => {
     const shY = hipY + (BODY.shoulderY - BODY.hipY) * Math.cos(lean);
     const shZ = (BODY.shoulderY - BODY.hipY) * Math.sin(lean);
     arms.forEach((A) => {
-      const sd = A.side, same = sd < 0 ? fl : fr;
-      A.sh.x = sd * BODY.shoulderHalf + shift * 0.4; A.sh.y = shY; A.sh.z = shZ + sd * 0.06 * yaw;
-      const th = -GAIT.armSwing * (0.5 + 0.5 * runAmt) * same * 0.75 + lean * 0.3;   // arm opposes same-side leg
-      const flex = 1.25 + 0.3 * runAmt + 0.35 * Math.max(0, th);
-      A.el.x = A.sh.x + sd * (0.075 + 0.03 * runAmt); A.el.y = A.sh.y - BODY.upperArm * Math.cos(th); A.el.z = A.sh.z + BODY.upperArm * Math.sin(th);
-      A.hd.x = A.el.x - sd * (0.13 + 0.05 * runAmt);  A.hd.y = A.el.y - BODY.forearm * Math.cos(th + flex); A.hd.z = A.el.z + BODY.forearm * Math.sin(th + flex);
+      const sd = A.side;
+      // shoulders counter-rotate against the hips and dip slightly with the swing
+      A.sh.x = sd * BODY.shoulderHalf + shift * 0.4;
+      A.sh.y = shY - sd * 0.012 * yaw;
+      A.sh.z = shZ + sd * 0.07 * yaw;
+      // upper arm swings from the shoulder, opposite to the same-side leg (sd*wave: + = this arm's leg forward)
+      const legFwd = sd < 0 ? wave : -wave;
+      const th = -GAIT.armSwing * (0.55 + 0.45 * runAmt) * legFwd * 0.8 + lean * 0.4;
+      // elbow stays bent the whole cycle; bends a touch more on the forward swing
+      const flex = 1.0 + 0.1 * runAmt + 0.3 * (0.5 - 0.5 * legFwd);
+      A.el.x = A.sh.x + sd * 0.075; A.el.y = A.sh.y - BODY.upperArm * Math.cos(th); A.el.z = A.sh.z + BODY.upperArm * Math.sin(th);
+      A.hd.x = A.el.x + sd * 0.01;  A.hd.y = A.el.y - BODY.forearm * Math.cos(th + flex); A.hd.z = A.el.z + BODY.forearm * Math.sin(th + flex);
     });
 
     // head stabilises: it rides only part of the bob
@@ -380,12 +387,14 @@ const Hrishi = (() => {
     if (legOrder[0].knee.z < legOrder[1].knee.z) { const t = legOrder[0]; legOrder[0] = legOrder[1]; legOrder[1] = t; }
     drawLeg(legOrder[0]); drawLeg(legOrder[1]);
     drawSeat();
-    for (const A of arms) if (A.el.z > A.sh.z + 0.02) drawArm(A);   // arm swinging forward: behind the back
     drawTorso();
     drawHead();
-    for (const A of arms) if (A.el.z <= A.sh.z + 0.02) drawArm(A);  // elbow driving back: in front
+    // both arms sit at his sides, always drawn over the back so hands never vanish or pop;
+    // the arm further from the camera goes first
+    if (arms[0].el.z > arms[1].el.z) { drawArm(arms[0]); drawArm(arms[1]); }
+    else { drawArm(arms[1]); drawArm(arms[0]); }
     ctx.restore();
   }
 
-  return { update, draw, name: "Hrishi" };
+  return { update, draw, name: "Hrishi", _arms: arms };   // _arms: exposed for the smoothness test
 })();
