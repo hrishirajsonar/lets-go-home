@@ -20,6 +20,8 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `js/audio.js`: every sound, made in code with Web Audio (no sound files); the module is `Sound` because `window.Audio` is taken. `unlock()` from every input handler (browsers only start sound inside a tap or key press), mute (saved), effects (`dice`, `diceLand`, `bump`, `bell`, `chime`, `sting`, `siren(on)`, `tick`), `play(notes)` for the tune, and `render(fn, seconds)` to measure a sound offline in tests.
 
+`js/tune.js`: composes the homecoming tune from the run as a list of notes (a score); `Sound.play` plays it. `Tune.compose({ roll, time, medal, bike })`. Pure, so `tools/tune-check.js` tests it in Node.
+
 `js/dice.js`: the die on the title screen. `Dice.roll(result)` starts the tumble (the game picks the result first; the animation is theatre), `Dice.update(dt)`, `Dice.draw(...)`, `Dice.phase`.
 
 `js/pedestrians.js`: pedestrians. Places people in the lanes `level.js` hands out, walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.spawn(z, lanes, row)`, `Peds.update(dt, roadSpeed, walking)`, `Peds.collide(...)`, `Peds.draw(...)` and reads `Peds.list`.
@@ -29,6 +31,10 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 `tools/arm-smoothness.js`: `node tools/arm-smoothness.js [speed] [hurt] [ride]` reports hand motion per frame (spikes = popping).
 
 `tools/level-rows.js`: `node tools/level-rows.js` checks the director's rules (with the difficulty ramp) for every roll over many seeds, then runs a fair bot with human limits that only sees where people actually are, once grabbing every bike it safely can and once ignoring them; it must never be hit, and every sidestep must finish 25 m+ away.
+
+`tools/tune.html`: dev page to hear the tune for any roll and medal (with or without the bike) and see it as a piano roll.
+
+`tools/tune-check.js`: `node tools/tune-check.js` checks tunes as scores: same run same tune, in key, length by roll, tempo by medal, ending on the root, loudness, bell only with the bike.
 
 `tools/collide.js`: `node tools/collide.js` checks hits, misses, grazes and slow frames for pedestrians and both barrier kinds.
 
@@ -62,6 +68,6 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M4.4 Medals: gold beats par (needs the bike), silver no bumps, bronze home; best medal per roll on the title
 - [ ] M5 Home: coins, quote, homecoming tune
   - [x] M5.1 Sound: switched on by the first tap, mute button (speaker, top right, or M; saved), dice, bump, bike bell, level chime, game-over sting, siren in a chase
-  - [ ] M5.2 Homecoming tune
+  - [x] M5.2 Homecoming tune: composed from the run (roll = length, medal = mood and tempo, bike = bell, time = melody), plays as the medal pops in
   - [ ] M5.3 Coins and quote
 - [ ] M6 Polish and deploy

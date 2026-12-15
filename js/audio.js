@@ -14,7 +14,8 @@
 //   sting()         three falling notes: the run is over
 //   siren(on)       call every frame; a two-tone siren fades in while `on`, out when not
 //   tick()          a coin tick (M5.3)
-//   play(notes)     schedule a list of { t, f, d, v, type } notes (the homecoming tune, M5.2)
+//   play(notes)     schedule a list of { t, f, d, v, type, a, f2, noise } notes (the homecoming
+//                   tune, js/tune.js); returns stop(fade) to fade that tune out early
 //   render(fn, seconds)  dev/test: render a sound offline and return its peak and loudness
 //
 // Every sound goes: sources -> its own gain envelope -> master -> speakers. Muting sets the
@@ -55,25 +56,26 @@ const Sound = (() => {
 
   // ---------------- building blocks ----------------
   // An envelope: silent -> peak in `attack` seconds -> exponential fade over `decay` seconds.
-  function env(t0, peak, attack, decay) {
+  // `out` is where it goes: the master volume, or a tune's own bus.
+  function env(t0, peak, attack, decay, out = master) {
     const g = ac.createGain();
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + attack + decay);
-    g.connect(master);
+    g.connect(out);
     return g;
   }
   // one oscillator note: frequency f (Hz) from t0, optional slide to f2
-  function tone(t0, f, peak, attack, decay, type = "sine", f2 = 0) {
-    const o = ac.createOscillator(), g = env(t0, peak, attack, decay);
+  function tone(t0, f, peak, attack, decay, type = "sine", f2 = 0, out = master) {
+    const o = ac.createOscillator(), g = env(t0, peak, attack, decay, out);
     o.type = type;
     o.frequency.setValueAtTime(f, t0);
     if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + attack + decay);
     o.connect(g); o.start(t0); o.stop(t0 + attack + decay + 0.05);
   }
   // a burst of filtered noise
-  function noise(t0, peak, attack, decay, filterType, freq, q = 1) {
-    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = env(t0, peak, attack, decay);
+  function noise(t0, peak, attack, decay, filterType, freq, q = 1, out = master) {
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = env(t0, peak, attack, decay, out);
     s.buffer = noiseBuf;
     s.playbackRate.value = 0.8 + Math.random() * 0.4;   // no two clicks exactly alike
     f.type = filterType; f.frequency.value = freq; f.Q.value = q;
@@ -152,14 +154,18 @@ const Sound = (() => {
     sirenGain.gain.setTargetAtTime(on ? 0.09 : 0, ac.currentTime, on ? 0.15 : 0.4);
   }
 
-  // A list of notes, timed from now: { t: seconds, f: Hz, d: seconds, v: volume, type }.
+  // A list of notes, timed from now: { t: seconds, f: Hz, d: seconds, v: volume, type,
+  // a: attack, f2: slide to this pitch, noise: a hi-hat }. All of them go through one bus, so
+  // the returned stop() can fade the whole tune out (when the player leaves the home screen).
   function play(notes) {
-    if (!ready()) return;
-    const t0 = now() + 0.05;
+    if (!ready()) return () => {};
+    const t0 = now() + 0.05, bus = ac.createGain();
+    bus.connect(master);
     for (const n of notes) {
-      if (n.noise) noise(t0 + n.t, n.v, 0.002, n.d, "highpass", n.f || 6000);
-      else tone(t0 + n.t, n.f, n.v, n.a || 0.01, n.d, n.type || "triangle");
+      if (n.noise) noise(t0 + n.t, n.v, 0.002, n.d, "highpass", n.f || 6000, 1, bus);
+      else tone(t0 + n.t, n.f, n.v, n.a || 0.01, n.d, n.type || "triangle", n.f2 || 0, bus);
     }
+    return (fade = 0.4) => bus.gain.setTargetAtTime(0, ac.currentTime, fade / 3);
   }
 
   // Dev/test: render a sound into an offline context (no speakers, faster than real time)

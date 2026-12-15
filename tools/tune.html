@@ -1,0 +1,64 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Tune lab</title>
+<style>
+  body { margin: 0; background: #2b2e3a; color: #eee; font: 14px system-ui, sans-serif; }
+  .bar { padding: 10px 14px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 0; cursor: pointer; }
+  .b1 { background: #d08a52; } .b2 { background: #d3d9e0; } .b3 { background: #f2c14e; }
+  canvas { display: block; }
+</style></head><body>
+<!-- Dev tool: hear the homecoming tune for any run, and see it as a piano roll.
+     Click a button: roll x medal plays (and draws) that tune. "bike" adds the bell; "new time"
+     picks another run time, which changes the melody. -->
+<div class="bar">
+  <label><input type="checkbox" id="bike"> bike used</label>
+  <button id="time">new time</button> <span id="info"></span>
+</div>
+<div class="bar" id="grid"></div>
+<canvas id="roll" width="1400" height="420"></canvas>
+<script src="../js/audio.js"></script>
+<script src="../js/tune.js"></script>
+<script>
+const grid = document.getElementById('grid'), cv = document.getElementById('roll'), x = cv.getContext('2d');
+cv.width = Math.max(600, innerWidth); cv.height = 420;   // fit the piano roll to the window
+let time = 31.42, stop = () => {};
+for (let m = 1; m <= 3; m++) for (const r of [1, 3, 6]) {
+  const b = document.createElement('button');
+  b.className = 'b' + m; b.textContent = `${['', 'bronze', 'silver', 'gold'][m]} · roll ${r}`;
+  b.onclick = () => go(r, m);
+  grid.appendChild(b);
+}
+document.getElementById('time').onclick = () => { time = 15 + Math.random() * 120; document.getElementById('info').textContent = `time ${time.toFixed(2)} s`; };
+
+function go(roll, medal) {
+  Sound.unlock(); stop();
+  const tune = Tune.compose({ roll, medal, time, bike: document.getElementById('bike').checked });
+  stop = Sound.play(tune.notes);
+  draw(tune);
+  document.getElementById('info').textContent = `time ${time.toFixed(2)} s · ${tune.mood} · ${tune.bpm} bpm · ${tune.bars} bars · ${tune.length.toFixed(1)} s · ${tune.notes.length} notes`;
+}
+
+// Piano roll: time across, pitch up. Melody orange, pad and bass blue, bell yellow, drums grey.
+function draw(t) {
+  const W = cv.width, H = cv.height, L = 40, sx = (W - L - 10) / t.length;
+  const midi = (f) => 69 + 12 * Math.log2(f / 440), lo = t.root - 26, hi = t.root + 40, sy = (H - 40) / (hi - lo);
+  x.fillStyle = '#20222c'; x.fillRect(0, 0, W, H);
+  const beat = 60 / t.bpm;
+  for (let b = 0; b * beat <= t.length + 1e-6; b++) {           // beat and bar lines
+    x.fillStyle = b % 4 ? '#2c2f3c' : '#4a4f63'; x.fillRect(L + b * beat * sx, 0, 1, H - 30);
+  }
+  for (let m = lo; m <= hi; m++) if ((m - t.root) % 12 === 0) {  // root notes
+    x.fillStyle = '#3a3e50'; x.fillRect(L, H - 30 - (m - lo) * sy, W, 1);
+    x.fillStyle = '#888'; x.fillText('root' + (m > t.root ? '+' + (m - t.root) : m < t.root ? m - t.root : ''), 2, H - 30 - (m - lo) * sy + 4);
+  }
+  for (const n of t.notes) {
+    const nx = L + n.t * sx, w = Math.max(2, n.d * sx);
+    if (n.noise || n.f2) { x.fillStyle = n.noise ? '#777' : '#aaa'; x.fillRect(nx, H - 24 + (n.noise ? 0 : 10), 3, 8); continue; }
+    const m = n.bell ? hi - 2 : midi(n.f), y = H - 30 - (m - lo) * sy;
+    x.fillStyle = n.bell ? '#ffd84a' : n.type === 'triangle' ? '#ff9a4a' : '#5b8cff';
+    x.globalAlpha = n.type === 'triangle' || n.bell ? 1 : 0.5 + n.v * 2;
+    x.fillRect(nx, y - 3, w, 6);
+    x.globalAlpha = 1;
+  }
+}
+go(3, 2);
+</script></body></html>

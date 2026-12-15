@@ -17,6 +17,7 @@
 <body>
 <canvas id="game"></canvas>
 <script src="js/audio.js"></script>
+<script src="js/tune.js"></script>
 <script src="js/hrishi.js"></script>
 <script src="js/pedestrians.js"></script>
 <script src="js/barriers.js"></script>
@@ -119,7 +120,7 @@ let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 // state: "title" -> "run" -> "over" (two bumps) or "home" (all levels cleared)
 // state: "title" (roll the die) -> "run" -> "over" (two bumps) or "home" (all levels) -> "title"
 const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, stumble: 0, endT: 0,
-               danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt", medal: 0, newMedal: false, stung: false, diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
+               danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt", medal: 0, newMedal: false, stung: false, tuned: false, diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
                level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false, tod: 0,
                ride: 0, bikeUsed: false };          // ride = metres of bike ride left
 const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zone" };
@@ -207,7 +208,9 @@ function start() {
   }
 }
 
+let stopTune = () => {};
 function toTitle() {
+  stopTune(); stopTune = () => {};                        // leaving the home screen: fade the tune out
   game.state = "title";
   Dice.reset();
   Peds.reset({}); Barriers.reset({}); Bike.reset({}); Police.reset();   // clear the street of the last run
@@ -216,7 +219,7 @@ function toTitle() {
 
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
 function newRun(roll) {
-  Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt", stung: false,
+  Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt", stung: false, tuned: false,
                         level: -1, banner: 0, roll, runTime: 0, best: null, newBest: false, ride: 0, bikeUsed: false });
   game.runs++;
   runner.lane = 0; runner.x = 0;
@@ -309,6 +312,11 @@ function update(dt) {
   Sound.siren((game.state === "run" && game.danger > 0 && game.dangerKind === "police")
            || (game.state === "over" && game.overKind === "police" && game.endT < 2.5));
   if (game.state === "over" && !game.stung && game.endT > 0.45) { game.stung = true; Sound.sting(); }
+  // the homecoming tune starts as the medal pops in (js/tune.js writes it, js/audio.js plays it)
+  if (game.state === "home" && !game.tuned && game.endT > CFG.endFadeIn + 0.3) {
+    game.tuned = true;
+    stopTune = Sound.play(Tune.compose({ roll: game.roll, time: game.runTime, medal: game.medal, bike: game.bikeUsed }).notes);
+  }
   // time of day follows the route home; back on the title screen a new afternoon fades in
   const todTarget = game.state === "title" ? 0 : Level.state().totalFrac;
   game.tod += (todTarget - game.tod) * Math.min(1, dt * 1.5);
