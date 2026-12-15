@@ -49,6 +49,9 @@ const CFG = {
   stumbleTime: 0.55,   // seconds of the bump stumble
   stumbleSpeed: 0.35,  // road speed during the stumble, times baseSpeed
   speedEase: 3,        // how quickly speed follows its target (higher = snappier)
+  // game over (M2.4)
+  overFadeIn: 0.7,     // seconds before the game-over screen starts to fade in
+  overInputDelay: 1.2, // seconds before a tap restarts, so a panicked swipe doesn't skip the screen
 };
 const ROAD_HALF = CFG.laneWidth * 1.5;          // 3 lanes, centred on x = 0
 const WALL_X = ROAD_HALF + CFG.sidewalk;        // where buildings start
@@ -69,7 +72,7 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 
-const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, injured: 0, stumble: 0 };
+const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, injured: 0, stumble: 0, overT: 0 };
 const runner = { lane: 0, x: 0 };
 
 // =====================================================================
@@ -133,15 +136,21 @@ function moveLane(dir) {
   if (game.state !== "run") return;
   runner.lane = clamp(runner.lane + dir, -1, 1);
 }
+// Tap / Space: starts from the title screen, restarts after game over.
 function start() {
-  if (game.state === "title") {
-    game.state = "run"; game.hintTimer = 4; game.hits = 0; game.flash = 0; game.injured = 0; game.stumble = 0;
-    Peds.reset({
-      laneWidth: CFG.laneWidth, spawnZ: CFG.drawDistance, firstRowZ: CFG.pedFirstRow,
-      walkSpeed: CFG.pedWalk, gapMin: CFG.pedGapMin, gapMax: CFG.pedGapMax,
-      twoLaneChance: CFG.pedTwoLane, seed: (Math.random() * 1e9) | 0,
-    });
-  }
+  if (game.state === "title") newRun(true);
+  else if (game.state === "over" && game.overT > CFG.overInputDelay) newRun(false);
+}
+
+// Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
+function newRun(showHint) {
+  Object.assign(game, { state: "run", hintTimer: showHint ? 4 : 0, hits: 0, flash: 0, injured: 0, stumble: 0, overT: 0 });
+  runner.lane = 0; runner.x = 0;
+  Peds.reset({
+    laneWidth: CFG.laneWidth, spawnZ: CFG.drawDistance, firstRowZ: CFG.pedFirstRow,
+    walkSpeed: CFG.pedWalk, gapMin: CFG.pedGapMin, gapMax: CFG.pedGapMax,
+    twoLaneChance: CFG.pedTwoLane, seed: (Math.random() * 1e9) | 0,
+  });
 }
 window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") moveLane(-1);
@@ -172,10 +181,12 @@ function update(dt) {
   // target speed: stumble < limping < full run. Speed eases toward it, so the bump reads as a
   // sudden check followed by a slow recovery rather than a jump.
   let target = 5;                                          // title screen jogs slowly
-  if (game.state === "run") {
+  if (game.state === "over") target = 0;                   // he gives up and stops
+  else if (game.state === "run") {
     target = CFG.baseSpeed * (game.stumble > 0 ? CFG.stumbleSpeed : game.injured > 0 ? CFG.injuredSpeed : 1);
   }
   const ease = game.stumble > 0 ? 12 : CFG.speedEase;      // brake hard, recover gently
+  if (game.state === "over") game.overT += dt;
   game.speed += (target - game.speed) * Math.min(1, dt * ease);
   game.dist += game.speed * dt;
   game.hintTimer = Math.max(0, game.hintTimer - dt);
@@ -189,17 +200,24 @@ function update(dt) {
     // collide against where Hrishi actually is (runner.x), not the lane he's heading for
     const ped = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth, camH);
     if (ped) onHit(ped);
+  } else if (game.state === "over") {
+    Peds.update(dt, game.speed, false);                    // everyone stops; the thrown one still lands
   }
 }
 
 // What a bump does: Hrishi stumbles, then limps for injuredTime seconds.
-// M2.4 will make a bump during that window end the run; for now it just restarts the timer.
+// A second bump inside that window ends the run (DESIGN.md: damage rule).
 function onHit(ped) {
   game.hits++;
   game.flash = CFG.hitFlash;
   game.stumble = CFG.stumbleTime;
-  game.injured = CFG.injuredTime;
   Hrishi.stumble(CFG.stumbleTime);
+  if (game.injured > 0) {
+    game.state = "over"; game.overT = 0;
+    game.injured = 0;                                      // the hurt bar and blinking stop
+  } else {
+    game.injured = CFG.injuredTime;
+  }
 }
 
 // =====================================================================
@@ -361,12 +379,31 @@ function drawUI() {
     drawHintText();
   }
   if (game.state === "run" && game.injured > 0) drawInjuredBar();
+  if (game.state === "over") drawGameOver();
   if (game.flash > 0) {
     // red glow around the screen edges, fading out
     const a = game.flash / CFG.hitFlash, r = Math.hypot(W, H) / 2;
     const g = ctx.createRadialGradient(W / 2, H / 2, r * 0.45, W / 2, H / 2, r);
     g.addColorStop(0, "rgba(220,30,30,0)"); g.addColorStop(1, `rgba(220,30,30,${0.55 * a})`);
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function drawGameOver() {
+  const a = clamp((game.overT - CFG.overFadeIn) / 0.5, 0, 1);
+  if (a <= 0) return;
+  ctx.fillStyle = `rgba(10,10,20,${0.55 * a})`; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = `rgba(255,255,255,${a})`;
+  ctx.font = `800 ${Math.min(W * 0.075, 48)}px system-ui, sans-serif`;
+  ctx.fillText("You didn't make it home", W / 2, H * 0.4);
+  ctx.font = `400 ${Math.min(W * 0.04, 18)}px system-ui, sans-serif`;
+  ctx.fillStyle = `rgba(255,255,255,${0.85 * a})`;
+  ctx.fillText("Two bumps in a row. Hrishi needs a moment.", W / 2, H * 0.45);
+  if (game.overT > CFG.overInputDelay) {
+    const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
+    ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
+    ctx.fillStyle = `rgba(255,255,255,${pulse * a})`;
+    ctx.fillText("Tap or press Space to try again", W / 2, H * 0.53);
   }
 }
 

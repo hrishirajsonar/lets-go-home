@@ -24,17 +24,18 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 |---|---|
 | CONFIG | Every tunable number (speeds, sizes, distances) |
 | PROJECTION | 3D world point -> 2D screen point (`scale = focal / z`) |
-| INPUT | Arrow keys / A-D, swipe on phone |
-| UPDATE | Moves the world forward by `dt` seconds |
+| INPUT | Arrow keys / A-D, swipe on phone; `newRun()` resets everything a run changes |
+| UPDATE | Moves the world forward by `dt` seconds; speed eases toward run / stumble / limp / stop; `onHit()` applies the damage rule |
 | RENDER | Sky, ground, then world objects sorted far-to-near (painter's algorithm) |
 | GAME LOOP | `requestAnimationFrame`, ~60 fps |
 
 ## Milestones
 - [x] M1 Road and runner
-- [ ] M2 Pedestrians, bump, injured timer, game over
+- [x] M2 Pedestrians, bump, injured timer, game over
   - [x] M2.1 Pedestrians walk toward Hrishi in rows (no collision yet)
   - [x] M2.2 Collision
   - [x] M2.3 Bump: Hrishi stumbles and limps for 4 s, the pedestrian flies toward the camera
+  - [x] M2.4 Second bump while hurt: game over, restart
 - [ ] M3 Dice and levels
 - [ ] M4 Bike and police chase
 - [ ] M5 Home: coins, quote, homecoming tune

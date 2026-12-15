@@ -42,6 +42,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - Arms: one smooth stride wave drives shoulders and arms; elbows always bent; arms always drawn at his sides (prevents hands popping).
 - Injured (`hurt` 0..1): a limp made by warping time inside the stride (the hurt left leg's stance is rushed, the good leg's held longer), plus a pelvis drop and shoulder tilt on the hurt step. Feet stay locked to the road. The game owns the 4 s timer; the character only knows how to limp.
 - Bump (`stumble(seconds)`): short lurch forward (back foreshortens, body drops) with arms thrown out.
+- Standing: below ~1.5 m/s the gait fades into a stand (feet together, arms relaxed), so stopping never freezes him mid-stride.
 - Tint (`tint` 0..1): every colour but the outline mixed toward red; the game makes it blink rather than hold, because a steady red turns the green hoodie brown.
 - Dev tools: `tools/pose-sheet.html?speed=14&hurt=1&tint=0.3` (one stride frame by frame), `node tools/arm-smoothness.js [speed] [hurt]` (hand motion per frame; spikes = popping).
 
@@ -71,16 +72,19 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Throw aimed at the camera's height | The camera looks down from ~4.9 m, so anything lower moves DOWN the screen as it comes closer | Fixed upward speed |
 | Injured = limping jog at 0.6 speed | Feet are locked to the road, so a real walk would mean ~2 m/s and a crawling game | Limping walk |
 | Hurt shown as a red blink plus a draining bar | Steady red tint turned the hoodie brown; the bar tells the player when they're safe | Steady tint, no timer UI |
+| Restart goes straight into a run, no title screen | Retrying should be one tap | Back to the title |
+| Restart ignored for 1.2 s after game over | A panicked swipe would otherwise skip the screen | Instant restart |
+| One `newRun()` resets all run state | A value not reset there leaks into the next run | Resetting in several places |
 | Pedestrians as simple clipart, not Hrishi's rig | Many on screen, seen briefly, need to read clearly | Reusing the IK skeleton |
 | Character first, then game (plan B) | A decent runner with a game beats a perfect runner with nothing to do | Full animation-state system first |
 
 ## Milestones
 - [x] M1 Road and runner (plus character rebuild)
-- [ ] M2 Pedestrians: spawning, collision, bump, injured limp, game over
+- [x] M2 Pedestrians: spawning, collision, bump, injured limp, game over
   - [x] M2.1 Pedestrians spawn in rows and walk toward Hrishi (no collision yet)
   - [x] M2.2 Collision (red edge flash as placeholder feedback)
   - [x] M2.3 Bump: stumble, injured limp and 4 s timer, pedestrian thrown toward the camera
-  - [ ] M2.4 Game over and restart
+  - [x] M2.4 Game over and restart: Hrishi slows to a stop and stands, pedestrians freeze, screen fades in; tap restarts straight into a run
 - [ ] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change
 - [ ] M4 Bike: pickup, speed boost, police chase
 - [ ] M5 Home: coins, quote, generated homecoming tune

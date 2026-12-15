@@ -2,9 +2,10 @@
 // PEDS — pedestrians walking toward Hrishi on the busy sidewalk level.
 //
 //   reset(opts)   clear everyone; opts come from the game's CONFIG
-//   update(dt, roadSpeed)
+//   update(dt, roadSpeed, walking = true)
 //                 move everyone toward the camera, spawn new rows far away,
-//                 drop the ones that passed behind the camera
+//                 drop the ones that passed behind the camera.
+//                 walking = false: everyone stops in place (game over); the road still carries them
 //   draw(ctx, ped, screenX, screenY, scale, hazeRGB, hazeAmount)
 //                 one front-facing clipart figure, feet at (screenX, screenY)
 //   collide(x, z, halfWidth, depth, aimY)
@@ -90,8 +91,9 @@ const Peds = (() => {
     rowId++;
   }
 
-  function update(dt, roadSpeed) {
-    const closing = roadSpeed + OPT.walkSpeed;     // how fast they approach the camera
+  function update(dt, roadSpeed, walking = true) {
+    const walk = walking ? OPT.walkSpeed : 0;
+    const closing = roadSpeed + walk;              // how fast they approach the camera
     for (const p of list) {
       p.prevZ = p.z;
       if (p.hit) {                                 // flying: simple projectile, no longer walking
@@ -102,7 +104,7 @@ const Peds = (() => {
         p.y = Math.max(0, p.y + p.vy * dt);
       } else {
         p.z -= closing * dt;
-        p.phase = (p.phase + (OPT.walkSpeed * dt) / 1.3) % 1;   // 1.3 m per full walk cycle
+        p.phase = (p.phase + (walk * dt) / 1.3) % 1;   // 1.3 m per full walk cycle
       }
     }
     // drop the ones behind the camera (array is small, so filtering in place is fine)

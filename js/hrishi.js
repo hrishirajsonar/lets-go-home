@@ -74,6 +74,7 @@ const Hrishi = (() => {
   // ---------------- state (allocated once, mutated every frame) ----------------
   let phase = 0, runAmt = 0, bob = 0, shift = 0, yaw = 0, lean = 0, roll = 0, look = 0;
   let limp = 0, limpRoll = 0;                                        // injured gait
+  let stand = 0;                                                     // 0 = moving, 1 = standing still
   let stumbleT = 0, stumbleLen = 0.55, stum = 0;                     // bump reaction (0..1 envelope)
   const feet = [-1, 1].map((side, i) => ({ side, off: i * 0.5, pos: v3(), z0: 0, planted: true }));
   const legs = feet.map((f) => ({ f, hip: v3(), knee: v3(), ankle: v3(), s: { hip: sp(), knee: sp(), ankle: sp() } }));
@@ -117,6 +118,9 @@ const Hrishi = (() => {
     stumbleT = Math.max(0, stumbleT - dt);
     stum = stumbleT > 0 ? Math.sin(Math.PI * (1 - stumbleT / stumbleLen)) : 0;
 
+    // STAND: below ~1.5 m/s the gait fades into standing, so stopping doesn't freeze him mid-stride
+    stand += (clamp(1 - speed / 1.5, 0, 1) - stand) * Math.min(1, dt * 5);
+
     for (const f of feet) {
       const u = (gp + f.off) % 1;
       f.pos.x = f.side * 0.06;
@@ -130,6 +134,10 @@ const Hrishi = (() => {
         f.pos.z = f.z0 + (a - f.z0) * e - 0.3 * runAmt * Math.sin(Math.PI * w) * (1 - w);
         f.pos.y = BODY.ankleY + GAIT.lift * (0.45 + 0.55 * runAmt) * Math.pow(Math.sin(Math.PI * Math.pow(w, 0.75)), 1.4);
       }
+      if (stand > 0) {                                             // both feet down, side by side
+        f.pos.z += (f.side * 0.04 - f.pos.z) * stand;
+        f.pos.y += (BODY.ankleY - f.pos.y) * stand;
+      }
     }
 
     // pelvis: lowest at mid-stance (twice per cycle), shifts over the planted foot,
@@ -139,10 +147,11 @@ const Hrishi = (() => {
     // limp: extra drop and a shoulder tilt while the hurt (left) leg carries the weight
     const onHurt = Math.max(0, Math.cos(ang));
     bob -= limp * GAIT.limpDrop * onHurt * onHurt;
+    bob *= 1 - stand;
     limpRoll = -limp * GAIT.limpTilt * Math.cos(ang);
     shift = -0.02 * Math.cos(ang);
     // one smooth wave drives hips, shoulders and arms together (no kinks at foot contact)
-    const wave = Math.cos(2 * Math.PI * (phase - 0.08));            // +1 when the left leg is forward
+    const wave = Math.cos(2 * Math.PI * (phase - 0.08)) * (1 - stand);   // +1 when the left leg is forward
     yaw = wave * (0.6 + 0.4 * runAmt);
     lean += (GAIT.lean * runAmt - lean) * Math.min(1, dt * 4);
     const leanAll = lean + 0.5 * stum;                             // stumble pitches him forward
@@ -172,7 +181,7 @@ const Hrishi = (() => {
       const legFwd = sd < 0 ? wave : -wave;
       const th = -GAIT.armSwing * (0.55 + 0.45 * runAmt) * legFwd * 0.8 + lean * 0.4;
       // elbow stays bent the whole cycle; bends a touch more on the forward swing
-      const flex = 1.0 + 0.1 * runAmt + 0.3 * (0.5 - 0.5 * legFwd);
+      const flex = (1.0 + 0.1 * runAmt + 0.3 * (0.5 - 0.5 * legFwd)) * (1 - 0.75 * stand);   // arms relax when standing
       A.el.x = A.sh.x + sd * 0.075; A.el.y = A.sh.y - BODY.upperArm * Math.cos(th); A.el.z = A.sh.z + BODY.upperArm * Math.sin(th);
       A.hd.x = A.el.x + sd * 0.01;  A.hd.y = A.el.y - BODY.forearm * Math.cos(th + flex); A.hd.z = A.el.z + BODY.forearm * Math.sin(th + flex);
       // stumble: arms thrown out to the sides to catch his balance
