@@ -42,6 +42,11 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - Arms: one smooth stride wave drives shoulders and arms; elbows always bent; arms always drawn at his sides (prevents hands popping).
 - Dev tools: `tools/pose-sheet.html?speed=14` (one stride frame by frame), `node tools/arm-smoothness.js` (hand motion per frame; spikes = popping).
 
+## Pedestrians (`js/pedestrians.js`)
+- Simple front-facing clipart figures (same outline style as Hrishi), not Hrishi's IK rig: they are obstacles seen for ~2 s, so readable beats detailed.
+- Spawn in rows 18–25 m apart; a row blocks 1 or 2 lanes, never 3. All walk at the same speed (1.4 m/s), so rows never merge and a free lane is guaranteed by construction. Sidestepping (level 3+) comes with M3.
+- Seeded random generator, so `node tools/ped-rows.js` can replay runs and check the free-lane rule.
+
 ## Decision log
 | Decision | Why | Rejected |
 |---|---|---|
@@ -54,11 +59,17 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | 2D pseudo-3D canvas, no framework | Looks 3D at a fraction of the effort; game loop stays visible | Three.js, Phaser |
 | Fixed camera | Following camera slid the whole street on phones | Camera follows runner |
 | Character upper body as one clipart piece | Cleaner, matches the reference art | Per-joint torso rebuilt every frame |
+| Pedestrians in rows, all at one speed | Free lane guaranteed by construction, no runtime checks | Independent spawns with a free-lane check |
+| Pedestrians as simple clipart, not Hrishi's rig | Many on screen, seen briefly, need to read clearly | Reusing the IK skeleton |
 | Character first, then game (plan B) | A decent runner with a game beats a perfect runner with nothing to do | Full animation-state system first |
 
 ## Milestones
 - [x] M1 Road and runner (plus character rebuild)
 - [ ] M2 Pedestrians: spawning, collision, punch, injured limp (walk state), game over
+  - [x] M2.1 Pedestrians spawn in rows and walk toward Hrishi (no collision yet)
+  - [ ] M2.2 Collision
+  - [ ] M2.3 Injured limp and 4 s timer
+  - [ ] M2.4 Game over and restart
 - [ ] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change
 - [ ] M4 Bike: pickup, speed boost, police chase
 - [ ] M5 Home: coins, quote, generated homecoming tune

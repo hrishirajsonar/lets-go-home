@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Let's Go Home</title>
-<meta name="claude:search" content="Let's Go Home is a browser endless-runner prototype in the style of Subway Surfers. A runner in an orange hoodie and backpack sprints down a three-lane city street drawn in pseudo-3D, switching lanes with arrow keys or swipes. Afternoon sky, colourful buildings and streetlights pass by.">
+<meta name="claude:search" content="Let's Go Home is a browser runner with a destination. Hrishi, in a green hoodie, runs down a three-lane city street drawn in pseudo-3D, switching lanes with arrow keys or swipes to dodge pedestrians walking toward him. Afternoon sky, colourful buildings and streetlights pass by.">
 <meta name="description" content="Roll the dice, clear the levels, get home.">
 <style>
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
@@ -17,6 +17,7 @@
 <body>
 <canvas id="game"></canvas>
 <script src="js/hrishi.js"></script>
+<script src="js/pedestrians.js"></script>
 <script>
 "use strict";
 
@@ -33,6 +34,11 @@ const CFG = {
   dashLen: 3, dashGap: 4,
   buildingSeg: 8,      // one building every N units
   poleGap: 14,         // one streetlight every N units
+  // pedestrians (M2)
+  pedWalk: 1.4,        // their walking speed toward Hrishi, m/s
+  pedGapMin: 18, pedGapMax: 25,   // metres between rows of pedestrians
+  pedTwoLane: 0.45,    // chance a row blocks two lanes (never three)
+  pedFirstRow: 60,     // distance of the first row when a run starts
 };
 const ROAD_HALF = CFG.laneWidth * 1.5;          // 3 lanes, centred on x = 0
 const WALL_X = ROAD_HALF + CFG.sidewalk;        // where buildings start
@@ -91,7 +97,8 @@ const mix = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2
 const rgb = (c) => `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
 const shade = (c, k) => [c[0]*k, c[1]*k, c[2]*k];
 // distant things fade into the haze
-const fogged = (c, z) => rgb(mix(c, PAL.fog, clamp((z - 12) / (CFG.drawDistance - 12), 0, 1) * 0.85));
+const fogAmount = (z) => clamp((z - 12) / (CFG.drawDistance - 12), 0, 1) * 0.85;
+const fogged = (c, z) => rgb(mix(c, PAL.fog, fogAmount(z)));
 // deterministic "random" so building #57 always looks the same
 const rand = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
@@ -117,7 +124,14 @@ function moveLane(dir) {
   runner.lane = clamp(runner.lane + dir, -1, 1);
 }
 function start() {
-  if (game.state === "title") { game.state = "run"; game.hintTimer = 4; }
+  if (game.state === "title") {
+    game.state = "run"; game.hintTimer = 4;
+    Peds.reset({
+      laneWidth: CFG.laneWidth, spawnZ: CFG.drawDistance, firstRowZ: CFG.pedFirstRow,
+      walkSpeed: CFG.pedWalk, gapMin: CFG.pedGapMin, gapMax: CFG.pedGapMax,
+      twoLaneChance: CFG.pedTwoLane, seed: (Math.random() * 1e9) | 0,
+    });
+  }
 }
 window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") moveLane(-1);
@@ -147,6 +161,7 @@ function update(dt) {
   const targetX = runner.lane * CFG.laneWidth;
   runner.x += (targetX - runner.x) * Math.min(1, dt * CFG.laneLerp);
   Hrishi.update(dt, game.speed, targetX - runner.x);
+  if (game.state === "run") Peds.update(dt, game.speed);
 }
 
 // =====================================================================
@@ -250,6 +265,12 @@ function drawRunner() {
   Hrishi.draw(ctx, p.x, p.y, p.s * 1.05);
 }
 
+// Pedestrians live in js/pedestrians.js; the game projects their feet and passes the haze.
+function drawPed(item) {
+  const p = project(item.ped.x, 0, item.ped.z);
+  Peds.draw(ctx, item.ped, p.x, p.y, p.s, PAL.fog, fogAmount(item.ped.z));
+}
+
 // Painter's algorithm: collect everything, draw farthest first so near things cover far things.
 function drawWorld() {
   const list = [];
@@ -269,6 +290,9 @@ function drawWorld() {
     const z = i * pg - game.dist + pg * 0.5;
     if (z < 1.2 || z > far) continue;
     for (const side of [-1, 1]) list.push({ z, draw: drawPole, side });
+  }
+  for (const ped of Peds.list) {
+    if (ped.z > 1.2 && ped.z < far) list.push({ z: ped.z, draw: drawPed, ped });
   }
   list.push({ z: CFG.playerZ, draw: drawRunner });
 
