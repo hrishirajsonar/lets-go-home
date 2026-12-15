@@ -6,6 +6,7 @@
 //                   taps or presses a key; the first call creates the audio context inside
 //                   that gesture, later calls just resume it if the browser suspended it.
 //   muted / toggleMute()   saved in the browser (lgh.muted)
+//   suspend()       silence everything at once (the page is hidden or paused); unlock() resumes
 //   dice()          one click of the tumbling die (the game calls it on every face change)
 //   diceLand()      the clack when it settles
 //   bump(onBike)    a soft thud (plus a rattle of the bike on the bike)
@@ -47,6 +48,7 @@ const Sound = (() => {
     if (ac.state === "suspended") ac.resume();
   }
   const ready = () => ac && ac.state !== "closed";
+  function suspend() { if (ac && ac.state === "running") ac.suspend(); }
 
   function toggleMute() {
     muted = !muted;
@@ -185,7 +187,7 @@ const Sound = (() => {
   }
 
   return {
-    unlock, toggleMute, get muted() { return muted; }, get running() { return !!ac && ac.state === "running"; },
+    unlock, suspend, toggleMute, get muted() { return muted; }, get running() { return !!ac && ac.state === "running"; },
     dice, diceLand, bump, bell, chime, sting, tick, siren, play, render,
   };
 })();

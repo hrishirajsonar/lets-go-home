@@ -108,6 +108,11 @@ Things arrive in order, so each gets its moment: the screen fades in (0.7 s), th
 | Coins scale with roll and medal | Higher roll still pays more (design rule), and gold must be worth more than bronze | Roll only |
 | Tune composed as data, played by the sound module | The music can be tested in Node without audio; the dev page draws what it plays | Composing and playing in one step |
 | Pentatonic melody snapped to chord notes on strong beats | Random notes from a pentatonic scale rarely clash; snapping keeps melody and chords agreeing | Free random walk on the full major scale |
+| Pause a run when the page is hidden; resume only on a tap | Coming back straight into a moving street means a bump before you've looked; sound keeps playing in the background otherwise | Keep running (the browser throttles it anyway); auto-resume on return |
+| Prompts say "Tap" on touch screens, "Press Space" with a keyboard (`pointer: coarse`) | "Tap or press Space" reads as noise on a phone | One text for everyone |
+| Tab and home-screen icon drawn in code at startup | Keeps the no-image-files rule; the same drawing scales to 64 and 180 px | An icon file |
+| Deploy on GitHub Pages | Free, serves the repo as it is (no build step), every push updates the game | Netlify / Vercel (another account for the same result) |
+| Daily challenge as its own milestone (M7) | It's a feature, not polish; M6 gets the game onto phones sooner | Daily challenge inside M6 |
 | Sound module named `Sound` | `window.Audio` is the browser's own <audio> constructor; shadowing it breaks code that expects it | `Audio` |
 | Siren and all sound in M5 | Audio needs a first tap and a mute button; build that once with the homecoming tune | Siren in M4 |
 | Generated tune + quote as v1 surprise | Free, instant, unique | AI music API (cost, exposed key); memes (copyright) |
@@ -166,8 +171,12 @@ Things arrive in order, so each gets its moment: the screen fades in (0.7 s), th
   - [x] M5.1 Sound: js/audio.js, switched on by the first tap, mute button, effects, siren
   - [x] M5.2 Homecoming tune: js/tune.js composes it from the run; Node test and tune lab
   - [x] M5.3 Coins and quote: coins counting up, saved total on the title, our own quotes, home screen rearranged
-- [ ] M6 Polish and deploy: shareable link, phone test
-  - Later: daily challenge (seed from the date: same roll and street for everyone) with a Wordle-style share line
+- [ ] M6 Polish and deploy: shareable link, phone test, arriving home
+  - [x] M6.1 Phone ready: touch-aware wording, full visible height (100dvh), safe areas for notches, pause when hidden (sound off, tap to carry on), ?fps=1 counter, tab icon drawn in code
+  - [ ] M6.2 Deploy: GitHub Pages from main, play link in the README, phone test checklist
+  - [ ] M6.3 Arriving home: the road ends at Hrishi's house; he walks to the door, it opens with warm light, then the home screen
+  - [ ] M6.4 Fixes from the phone test
+- [ ] M7 Daily challenge: seed from the date (same roll and street for everyone), Wordle-style share line
 
 ## Working style
 Hrishi is the product owner and co-developer. Teach while building: explain architecture, trade-offs and implementation choices. Small milestones, each working before the next. Challenge weak or overcomplicated ideas. Meaningful Git commits; keep this file and the README updated.

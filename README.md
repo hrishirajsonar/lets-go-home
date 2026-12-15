@@ -2,9 +2,17 @@
 
 A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
+## How to play
+- Tap (or press Space) to roll the die: that's how many levels stand between Hrishi and home.
+- Swipe left or right (or use the arrow keys / A and D) to change lanes. Dodge pedestrians on the sidewalk levels and barriers in the construction zones.
+- One bump and Hrishi limps for 4 s; a second bump while he's still limping ends the run.
+- Run into a parked bike to ride it: faster, but a bump on the bike sets the police after you.
+- Reach home for a medal, coins and a tune made from your run. Beat par (a clean run on foot) for gold: you'll need the bike.
+- M mutes; P or Esc pauses. The game also pauses by itself if you switch apps.
+
 - Design notes: [DESIGN.md](DESIGN.md) (original doc on claude.ai: https://claude.ai/artifact/M9rV6cimqjdxadvc5FRvNz)
 - Run locally: open `index.html` in a browser, or serve the folder with `python -m http.server 8123`. No build step, no dependencies.
-- Dev: `index.html?roll=5` makes the die always land on 5; `?tod=0.7` freezes the time of day (0 afternoon, 1 dusk).
+- Dev: `index.html?roll=5` makes the die always land on 5; `?tod=0.7` freezes the time of day (0 afternoon, 1 dusk); `?fps=1` shows frames per second and ms of work per frame (for testing on a phone).
 
 ## Code map
 
@@ -73,3 +81,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M5.2 Homecoming tune: composed from the run (roll = length, medal = mood and tempo, bike = bell, time = melody), plays as the medal pops in
   - [x] M5.3 Coins and quote: 10 x roll x medal multiplier, counting up with ticks, total saved and shown on the title; a quote that doesn't repeat within 5 runs; home screen rearranged
 - [ ] M6 Polish and deploy
+  - [x] M6.1 Phone ready: touch wording, full height (dvh), safe areas, pause when hidden, `?fps=1`, tab icon drawn in code
+  - [ ] M6.2 Deploy on GitHub Pages; phone test
+  - [ ] M6.3 Arriving home: the road ends at Hrishi's house
+  - [ ] M6.4 Fixes from the phone test
