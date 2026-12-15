@@ -1,8 +1,9 @@
-// Dev test: collision between Hrishi and pedestrians.
-//   node tools/ped-collide.js
+// Dev test: collision between Hrishi and the hazards (pedestrians, barriers).
+//   node tools/collide.js
 // Uses the same numbers as CFG in index.html (playerZ 4, half width 0.22, depth 0.3).
 const fs = require('fs'), path = require('path');
 eval(fs.readFileSync(path.join(__dirname, '../js/pedestrians.js'), 'utf8') + ';globalThis.P=Peds;');
+eval(fs.readFileSync(path.join(__dirname, '../js/barriers.js'), 'utf8') + ';globalThis.B=Barriers;');
 
 const PZ = 4, HALF = 0.22, DEPTH = 0.3, SPEED = 14 * 1.25;
 let failed = 0;
@@ -17,6 +18,7 @@ function pass(pedX, runnerX, dt) {
   return hits;
 }
 
+console.log('pedestrians');
 check('same lane: exactly one hit', pass(0, 0, 1 / 60) === 1);
 check('next lane: no hit', pass(2.2, 0, 1 / 60) === 0);
 check('graze just inside (0.41 m apart): hit', pass(0.41, 0, 1 / 60) === 1);
@@ -36,6 +38,24 @@ for (let i = 0; i < 200; i++) {
 }
 check('slow frames: swept test catches 200 of 200', swept === 200, `(a current-z-only test caught ${naive} of 200)`);
 
-// (The free-lane bot moved to tools/level-rows.js, since js/level.js now places the rows.)
+// ---- barriers: wide (half-width 0.85 m), static, same swept test ----
+console.log('barriers');
+function passB(kind, laneX, runnerX, dt) {
+  B.reset({ coneChance: kind === 'cones' ? 1 : 0, seed: 3 });
+  B.spawn(20, [0]); B.list[0].x = laneX;
+  let hits = 0;
+  for (let t = 0; t < 3; t += dt) { B.update(dt, SPEED); if (B.collide(runnerX, PZ, HALF, DEPTH)) hits++; }
+  return hits;
+}
+for (const kind of ['barricade', 'cones']) {
+  check(`${kind}: same lane, exactly one hit`, passB(kind, 0, 0, 1 / 60) === 1);
+  check(`${kind}: next lane, no hit`, passB(kind, 2.2, 0, 1 / 60) === 0);
+  check(`${kind}: half-way into its lane (1.0 m off centre) still hits`, passB(kind, 0, 1.0, 1 / 60) === 1);
+  check(`${kind}: just clear (1.1 m off centre), no hit`, passB(kind, 0, 1.1, 1 / 60) === 0);
+  let n = 0; for (let i = 0; i < 100; i++) n += passB(kind, 0, 0, 0.05);
+  check(`${kind}: slow frames, 100 of 100 caught`, n === 100);
+}
+
+// (The free-lane bot lives in tools/level-rows.js, since js/level.js places the rows.)
 
 process.exit(failed ? 1 : 0);

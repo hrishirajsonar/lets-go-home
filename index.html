@@ -18,6 +18,7 @@
 <canvas id="game"></canvas>
 <script src="js/hrishi.js"></script>
 <script src="js/pedestrians.js"></script>
+<script src="js/barriers.js"></script>
 <script src="js/level.js"></script>
 <script src="js/dice.js"></script>
 <script>
@@ -49,6 +50,8 @@ const CFG = {
   reactTime: 0.45,     // seconds a player needs to notice a row
   laneTime: 0.3,       // seconds per lane crossed (swipe + slide)
   bannerTime: 2.5,     // seconds the "Level 2 / 5" banner shows
+  levelTypes: ["sidewalk", "construction"],   // repeats: level 1 sidewalk, 2 construction, 3 sidewalk...
+  coneChance: 0.4,     // construction: share of cone rows vs striped barricades
   // collision (M2): Hrishi's body as a box on the road
   hitHalfWidth: 0.22,  // half his shoulder width, metres; a graze closer than this counts
   hitDepth: 0.3,       // how deep his body is front to back
@@ -168,7 +171,7 @@ function start() {
 function toTitle() {
   game.state = "title";
   Dice.reset();
-  Peds.reset({});                                         // clear the street of the last run's people
+  Peds.reset({}); Barriers.reset({});                     // clear the street of the last run's hazards
   runner.lane = 0;
 }
 
@@ -180,12 +183,13 @@ function newRun(roll) {
   runner.lane = 0; runner.x = 0;
   const seed = (Math.random() * 1e9) | 0;
   Level.start({
-    roll, seed, levelLength: CFG.levelSeconds * CFG.baseSpeed, types: ["sidewalk"],
+    roll, seed, levelLength: CFG.levelSeconds * CFG.baseSpeed, types: CFG.levelTypes,
     firstRowAt: CFG.firstRowAt, startClear: CFG.levelStartClear, endClear: CFG.levelEndClear,
     spawnZ: CFG.drawDistance, gapMin: CFG.rowGapMin, gapMax: CFG.rowGapMax, twoLaneChance: CFG.twoLaneChance,
     topSpeed: CFG.baseSpeed * CFG.topSpeedMul, reactTime: CFG.reactTime, laneTime: CFG.laneTime,
   });
   Peds.reset({ laneWidth: CFG.laneWidth, walkSpeed: CFG.pedWalk, seed: seed ^ 0x5bd1e995 });
+  Barriers.reset({ laneWidth: CFG.laneWidth, coneChance: CFG.coneChance, seed: seed ^ 0x27d4eb2f });
 }
 window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") moveLane(-1);
@@ -235,16 +239,22 @@ function update(dt) {
   game.flash = Math.max(0, game.flash - dt);
   if (game.state === "run") {
     // the director hands out the hazard rows that are now spawnZ ahead
-    for (const row of Level.update(game.speed * dt)) Peds.spawn(row.z, row.lanes, row.id);
+    // (the director decides where; the level type decides what kind of hazard)
+    for (const row of Level.update(game.speed * dt)) {
+      (row.type === "construction" ? Barriers : Peds).spawn(row.z, row.lanes, row.id);
+    }
     const lv = Level.state();
     if (lv.home) finishRun();
     else if (lv.index !== game.level) { game.level = lv.index; game.banner = CFG.bannerTime; }
     Peds.update(dt, game.speed);
+    Barriers.update(dt, game.speed);
     // collide against where Hrishi actually is (runner.x), not the lane he's heading for
-    const ped = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth, camH);
-    if (ped) onHit(ped);
+    const hit = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth, camH)
+             || Barriers.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth);
+    if (hit) onHit(hit);
   } else if (game.state === "over" || game.state === "home") {
     Peds.update(dt, game.speed, false);                    // everyone stops; a thrown one still lands
+    Barriers.update(dt, game.speed);
   }
 }
 
@@ -405,6 +415,12 @@ function drawPed(item) {
   Peds.draw(ctx, item.ped, p.x, p.y, p.s, PAL.fog, fogAmount(item.ped.z));
 }
 
+// Barriers live in js/barriers.js; same deal as pedestrians.
+function drawBarrier(item) {
+  const p = project(item.b.x, 0, item.b.z);
+  Barriers.draw(ctx, item.b, p.x, p.y, p.s, PAL.fog, fogAmount(item.b.z));
+}
+
 // Painter's algorithm: collect everything, draw farthest first so near things cover far things.
 function drawWorld() {
   const list = [];
@@ -428,6 +444,9 @@ function drawWorld() {
   for (const ped of Peds.list) {
     // flying pedestrians may come closer to the camera than walking ones
     if (ped.z > (ped.hit ? 0.7 : 1.2) && ped.z < far) list.push({ z: ped.z, draw: drawPed, ped });
+  }
+  for (const b of Barriers.list) {
+    if (b.z > 1.2 && b.z < far) list.push({ z: b.z, draw: drawBarrier, b });
   }
   list.push({ z: CFG.playerZ, draw: drawRunner });
 

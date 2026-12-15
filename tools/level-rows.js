@@ -10,11 +10,12 @@
 // a row passes, crosses one lane per laneTime) against real pedestrians. It must never be hit.
 const fs = require('fs'), path = require('path');
 const load = (f, name) => eval(fs.readFileSync(path.join(__dirname, '..', f), 'utf8') + `;globalThis.${name}=${name};`);
-load('js/level.js', 'Level'); load('js/pedestrians.js', 'Peds');
+load('js/level.js', 'Level'); load('js/pedestrians.js', 'Peds'); load('js/barriers.js', 'Barriers');
 
 const BASE = 14, TOP = BASE * 1.25, LANE_W = 2.2, PZ = 4;
 const OPTS = { levelLength: 30 * BASE, firstRowAt: 60, startClear: 25, endClear: 20, spawnZ: 90,
-               gapMin: 18, gapMax: 25, twoLaneChance: 0.45, topSpeed: TOP, reactTime: 0.45, laneTime: 0.3 };
+               gapMin: 18, gapMax: 25, twoLaneChance: 0.45, topSpeed: TOP, reactTime: 0.45, laneTime: 0.3,
+               types: ['sidewalk', 'construction'] };
 let failed = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${extra ? '  ' + extra : ''}`); if (!ok) failed++; };
 
@@ -49,12 +50,12 @@ check('clear stretches: no rows at level starts/ends', inClear === 0);
 check('every level has rows', emptyLevels === 0);
 check('home after roll x levelLength metres', badHome === 0);
 
-// ---- bot with human limits against real pedestrians ----
-let botHits = 0, botRuns = 0;
+// ---- bot with human limits against real pedestrians and barriers ----
+let botHits = 0, botRuns = 0; const typesSeen = new Set();
 const dt = 1 / 60, laneSpeed = LANE_W / OPTS.laneTime;
 for (let roll of [2, 6]) {
   for (let seed = 1; seed <= 40; seed++) {
-    Level.start({ ...OPTS, roll, seed }); Peds.reset({ seed });
+    Level.start({ ...OPTS, roll, seed }); Peds.reset({ seed }); Barriers.reset({ seed });
     const upcoming = [];                       // rows handed out, not yet passed
     let x = 0, target = 0, waitUntil = 0, t = 0;
     const plan = () => {                       // head for the free lane of the next row nearest to x
@@ -63,20 +64,25 @@ for (let roll of [2, 6]) {
     };
     while (!Level.state().home) {
       t += dt;
-      for (const row of Level.update(TOP * dt)) { Peds.spawn(row.z, row.lanes, row.id); upcoming.push(row); if (upcoming.length === 1) plan(); }
-      Peds.update(dt, TOP);
+      for (const row of Level.update(TOP * dt)) {
+        (row.type === 'construction' ? Barriers : Peds).spawn(row.z, row.lanes, row.id);
+        typesSeen.add(row.type); upcoming.push(row); if (upcoming.length === 1) plan();
+      }
+      Peds.update(dt, TOP); Barriers.update(dt, TOP);
       // a row has passed once all its pedestrians are behind Hrishi
-      if (upcoming.length && !Peds.list.some((p) => p.row === upcoming[0].id && p.z > PZ - 0.5)) {
+      const hazards = [...Peds.list, ...Barriers.list];
+      if (upcoming.length && !hazards.some((p) => p.row === upcoming[0].id && p.z > PZ - 0.5)) {
         upcoming.shift(); waitUntil = t + OPTS.reactTime;
       }
       if (t >= waitUntil) plan();
       const tx = target * LANE_W;
       x += Math.sign(tx - x) * Math.min(Math.abs(tx - x), laneSpeed * dt);
-      if (Peds.collide(x, PZ, 0.22, 0.3)) botHits++;
+      if (Peds.collide(x, PZ, 0.22, 0.3) || Barriers.collide(x, PZ, 0.22, 0.3)) botHits++;
     }
     botRuns++;
   }
 }
-check('bot with human limits is never hit', botHits === 0, `(${botRuns} runs, ${botHits} hits)`);
+check('bot with human limits is never hit (sidewalk + construction)', botHits === 0 && typesSeen.size === 2,
+      `(${botRuns} runs, ${botHits} hits, level types: ${[...typesSeen].join(', ')})`);
 
 process.exit(failed ? 1 : 0);

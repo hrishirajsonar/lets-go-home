@@ -12,6 +12,8 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `js/level.js`: the level director. Owns the route home (roll x level length) and decides where every hazard row goes, enforcing the free-lane and reaction-time rules. The game calls `Level.start(opts)`, `Level.update(dRoad)` (returns the rows to spawn now) and `Level.state()`.
 
+`js/barriers.js`: construction-level obstacles: striped barricades (fall over when bumped) and cone rows (scatter). Same shape of API as pedestrians: `reset`, `spawn`, `update`, `collide`, `draw`, `list`.
+
 `js/dice.js`: the die on the title screen. `Dice.roll(result)` starts the tumble (the game picks the result first; the animation is theatre), `Dice.update(dt)`, `Dice.draw(...)`, `Dice.phase`.
 
 `js/pedestrians.js`: pedestrians. Places people in the lanes `level.js` hands out, walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.spawn(z, lanes, row)`, `Peds.update(dt, roadSpeed, walking)`, `Peds.collide(...)`, `Peds.draw(...)` and reads `Peds.list`.
@@ -22,7 +24,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `tools/level-rows.js`: `node tools/level-rows.js` checks the director's rules for every roll over many seeds, then runs a bot with human limits (reaction time, lane speed) at top speed; it must never be hit.
 
-`tools/ped-collide.js`: `node tools/ped-collide.js` checks hits, misses, grazes, slow frames, and that a bot in the free lane never gets hit.
+`tools/collide.js`: `node tools/collide.js` checks hits, misses, grazes and slow frames for pedestrians and both barrier kinds.
 
 ### index.html
 | Section | What it does |
@@ -44,6 +46,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 - [ ] M3 Dice and levels
   - [x] M3.1 Levels: progress bar, level banner, breaks between levels, home screen
   - [x] M3.2 Dice roll on the title screen; run time vs par and best per roll on the home screen
+  - [x] M3.3 Construction level: barricades and cones; levels alternate with the sidewalk
 - [ ] M4 Bike and police chase
 - [ ] M5 Home: coins, quote, homecoming tune
 - [ ] M6 Polish and deploy

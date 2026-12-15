@@ -17,7 +17,7 @@ A 3-lane browser runner with a destination. At the start you roll a die: the num
 | Level type | Hazard | Tests |
 |---|---|---|
 | Busy sidewalk | Pedestrians walking toward Hrishi; from level 3 some sidestep between lanes | Reaction to moving targets |
-| Construction zone | Fixed barriers blocking lanes | Reading the road ahead |
+| Construction zone | Fixed barriers blocking lanes: striped barricades (with a blinking lamp) and rows of three cones. Bumped, a barricade falls over and cones scatter; same damage rule. | Reading the road ahead |
 
 ## Damage rule
 | State | First hit | Timer | Second hit during timer |
@@ -58,7 +58,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - Rule 2, reaction time: from every free lane of a row, a free lane of the next row must be reachable in reactTime (0.45 s) + laneTime (0.3 s) per lane crossed, at top speed (1.25x base). Gaps that are too short get stretched.
 - Clear road at each level's end (20 m) and the next level's start (25 m); a banner names the level.
 - `node tools/level-rows.js` checks the rules on 100k+ rows and runs a bot with those same human limits against real pedestrians at top speed: it must never be hit.
-- Collision (`Peds.collide`): sideways overlap against `runner.x` (where Hrishi actually is, so a half-finished lane change still counts), and a SWEPT depth test (did the pedestrian pass through Hrishi's depth band during the frame?) so slow frames can't skip a hit. A pedestrian that was hit is marked and can't count again; it gets knocked aside and tips over. `node tools/ped-collide.js` checks it.
+- Collision (`Peds.collide`): sideways overlap against `runner.x` (where Hrishi actually is, so a half-finished lane change still counts), and a SWEPT depth test (did the pedestrian pass through Hrishi's depth band during the frame?) so slow frames can't skip a hit. A pedestrian that was hit is marked and can't count again; it gets knocked aside and tips over. `node tools/collide.js` checks it.
 
 ## Decision log
 | Decision | Why | Rejected |
@@ -94,6 +94,8 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Par + best per roll | Times from different rolls can't be compared; par makes any roll readable | One global best time |
 | Game time, not wall clock | dt is capped at 0.05 s, so slow devices run in slow motion; wall time would punish them | performance.now() difference |
 | Result decided before the die animates | Randomness in one place; ?roll=N can force it; the tumble is only theatre | Result read from the animation |
+| Barriers fill most of the lane (collision half-width 0.85 m) | A barricade across a lane is wide; a late or half-finished lane change should still hit | Narrow hitboxes like pedestrians |
+| Barriers and pedestrians share one API shape | The game dispatches rows by level type with one line; tests treat both the same | Barriers as a special kind of pedestrian |
 | Pedestrians as simple clipart, not Hrishi's rig | Many on screen, seen briefly, need to read clearly | Reusing the IK skeleton |
 | Character first, then game (plan B) | A decent runner with a game beats a perfect runner with nothing to do | Full animation-state system first |
 
@@ -107,7 +109,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - [ ] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change
   - [x] M3.1 Levels: js/level.js owns the level list, row patterns, free-lane and reaction-time rules; progress HUD, level banner, breaks, placeholder home screen; dev roll via ?roll=N
   - [x] M3.2 Dice: roll on the title screen (js/dice.js); after game over or home you roll again; run time, par and best per roll on the home screen
-  - [ ] M3.3 Construction: fixed barriers (js/barriers.js), levels alternate
+  - [x] M3.3 Construction: fixed barriers (js/barriers.js), levels alternate
   - [ ] M3.4 Difficulty: speed +5%/level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping from level 3
   - [ ] M3.5 Sky: afternoon -> sunset -> dusk via one multiply overlay; lit windows and streetlights
 - [ ] M4 Bike: pickup, speed boost, police chase
