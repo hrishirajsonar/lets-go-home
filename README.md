@@ -8,7 +8,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 ## Code map
 
-`js/hrishi.js`: the player character. Proportions, leg IK, gait cycle with feet locked to the road, limp, stumble, contoured shaded drawing. The game calls `Hrishi.update(dt, speed, laneOffset, hurt)`, `Hrishi.draw(ctx, x, y, scale, tint)` and `Hrishi.stumble(seconds)`.
+`js/hrishi.js`: the player character. Proportions, leg IK, gait cycle with feet locked to the road, limp, stumble, contoured shaded drawing. Riding pose and the ridden bike (seen from behind) are part of the rig. The game calls `Hrishi.update(dt, speed, laneOffset, hurt, riding)`, `Hrishi.draw(ctx, x, y, scale, tint, light)` and `Hrishi.stumble(seconds)`.
 
 `js/level.js`: the level director. Owns the route home (roll x level length) and decides where every hazard row goes, enforcing the free-lane and reaction-time rules. The game calls `Level.start(opts)`, `Level.update(dRoad)` (returns the rows to spawn now) and `Level.state()`.
 
@@ -20,9 +20,9 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `js/pedestrians.js`: pedestrians. Places people in the lanes `level.js` hands out, walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.spawn(z, lanes, row)`, `Peds.update(dt, roadSpeed, walking)`, `Peds.collide(...)`, `Peds.draw(...)` and reads `Peds.list`.
 
-`tools/pose-sheet.html`: dev tool that renders one stride frame by frame (`?speed=14`, `&hurt=1` for the limp, `&tint=0.3`).
+`tools/pose-sheet.html`: dev tool that renders one stride frame by frame (`?speed=14`, `&hurt=1` for the limp, `&tint=0.3`, `&ride=1` for one crank turn on the bike).
 
-`tools/arm-smoothness.js`: `node tools/arm-smoothness.js [speed] [hurt]` reports hand motion per frame (spikes = popping).
+`tools/arm-smoothness.js`: `node tools/arm-smoothness.js [speed] [hurt] [ride]` reports hand motion per frame (spikes = popping).
 
 `tools/level-rows.js`: `node tools/level-rows.js` checks the director's rules (with the difficulty ramp) for every roll over many seeds, then runs a fair bot with human limits that only sees where people actually are, once grabbing every bike it safely can and once ignoring them; it must never be hit, and every sidestep must finish 25 m+ away.
 
@@ -53,7 +53,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M3.5 Sky: afternoon -> sunset -> dusk along the route; windows and streetlights light up
 - [ ] M4 Bike and police chase
   - [x] M4.1 Pickup and ride: one bike per level, 1.6x speed for 250 m, ride bar; the director plans the road around a ride at bike speed
-  - [ ] M4.2 Riding pose
+  - [x] M4.2 Riding pose: pedals through the leg IK, hands on the bars, leaning with the bike; getting on and off blends
   - [ ] M4.3 Police chase
   - [ ] M4.4 Medals
 - [ ] M5 Home: coins, quote, homecoming tune

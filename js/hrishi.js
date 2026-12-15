@@ -7,12 +7,14 @@
 //   update()  gait cycle → foot targets (feet locked to the road while planted),
 //             pelvis bob/sway/yaw, counter-rotating shoulders, arm FK
 //   draw()    contoured, shaded, outlined body parts drawn far-to-near
+//   RIDE      on the bike (M4.2): the same legs, solved toward the pedals instead of the road
 //
-// The game calls Hrishi.update(dt, speed, laneOffset, hurt) and
+// The game calls Hrishi.update(dt, speed, laneOffset, hurt, riding) and
 // Hrishi.draw(ctx, screenX, screenY, scale, tint, light), plus Hrishi.stumble(seconds) on a bump.
 //   hurt  0..1  how much he limps (the game decides when and for how long)
 //   tint  0..1  how red he is drawn
 //   light [r,g,b] 0..1  the light of the hour (dusk darkens him with the street)
+//   riding  true while he's on the bike; getting on and off blends over RIDE.blend seconds
 // Nothing here reads game globals.
 // Local coords: x = right, y = up, z = forward (away from the camera).
 // =====================================================================
@@ -38,6 +40,19 @@ const Hrishi = (() => {
     limpDrop: 0.06,        // pelvis drops when weight lands on the hurt (left) leg
     limpTilt: 0.07,        // shoulders tilt toward the hurt side on that step
   };
+  // On the bike (local coords as above; the bike is a prop of the rig, like his shoes). Seen from
+  // behind: rear wheel nearest the camera, between his legs; crank in front of the saddle; bars
+  // ahead of his shoulders, grips sticking out either side of the hoodie.
+  const RIDE = {
+    blend: 0.25,           // seconds to get on / off
+    hipY: 0.92, hipZ: -0.12,             // seated on the saddle
+    bbY: 0.3, bbZ: 0.2, crank: 0.17,     // bottom bracket (crank centre) and crank length
+    pedalX: 0.11, ankleUp: 0.07,         // pedal spacing; ankle sits this far above the pedal
+    lean: 0.5,             // forward lean (radians)
+    gripX: 0.35, gripY: 1.05, gripZ: 0.46,   // wide city bars: the ends show past his hands
+    metresPerRev: 7,       // road metres per crank turn (a tall gear: legs don't spin silly fast)
+    R: 0.33, rearZ: -0.5, frontZ: 0.6,   // wheel radius and centres
+  };
   // Look from the reference sheet: green hoodie (#496B57) with the hood down on his back,
   // ribbed hem and cuffs, navy pants (#303746), chunky beige sneakers (#D9D0BD),
   // dark curly hair (#292B30).
@@ -48,7 +63,10 @@ const Hrishi = (() => {
     hoodie: "#496b57", hood: "#53796a", hoodieShade: "#385444", hoodieLight: "#5f8670aa", rib: "#3f5e4c", hoodInner: "#2f4639",
     pants: "#303746", pantsShade: "#232835", pantsLight: "#434b5e",
     shoe: "#d9d0bd", shoeShade: "#bcb29c", shoeDetail: "#c7bda6", sole: "#f1ece0", soleShade: "#d4cdbd",
+    // the rental bike (same colours as the parked one in js/bike.js); "bike*" keys never turn red
+    bikeFrame: "#f2c230", bikeFrameShade: "#c99a1c", bikeTyre: "#2a2b30", bikeMetal: "#b9bcc4", bikeSeat: "#5a3b2a",
   };
+  const REAR_LIGHT = "#ff4a3a";                                      // gives off light: no tint, no dusk
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -67,7 +85,8 @@ const Hrishi = (() => {
     for (const key in BASE) {
       const h = BASE[key];
       if (key === "line") { out[key] = h; continue; }
-      const c = [1, 3, 5].map((i, j) => Math.round(parseInt(h.slice(i, i + 2), 16) * L[j] * (1 - t) + RED[j] * t));
+      const tk = key.startsWith("bike") ? 0 : t;                   // the bike doesn't blush
+      const c = [1, 3, 5].map((i, j) => Math.round(parseInt(h.slice(i, i + 2), 16) * L[j] * (1 - tk) + RED[j] * tk));
       out[key] = h.length > 7 ? `rgba(${c},${parseInt(h.slice(7, 9), 16) / 255})` : `rgb(${c})`;
     }
     C = out;
@@ -80,15 +99,18 @@ const Hrishi = (() => {
   let limp = 0, limpRoll = 0;                                        // injured gait
   let stand = 0;                                                     // 0 = moving, 1 = standing still
   let stumbleT = 0, stumbleLen = 0.55, stum = 0;                     // bump reaction (0..1 envelope)
+  let rideT = 0, ride = 0, crank = 0, hipZ = 0;                      // on the bike: 0 = running, 1 = riding
   const feet = [-1, 1].map((side, i) => ({ side, off: i * 0.5, pos: v3(), z0: 0, planted: true }));
-  const legs = feet.map((f) => ({ f, hip: v3(), knee: v3(), ankle: v3(), s: { hip: sp(), knee: sp(), ankle: sp() } }));
+  // t = where the ankle goes: the running foot (f.pos), blended toward the pedal when riding.
+  // f.pos keeps its own state (stance moves it back with the road), so blending never disturbs it.
+  const legs = feet.map((f) => ({ f, t: v3(), pedal: v3(), hip: v3(), knee: v3(), ankle: v3(), s: { hip: sp(), knee: sp(), ankle: sp() } }));
   const arms = [-1, 1].map((side) => ({ side, sh: v3(), el: v3(), hd: v3(), s: { sh: sp(), el: sp(), hd: sp() } }));
   const neck = v3(), head = v3(), sNeck = sp(), sHead = sp();
   feet[0].pos.z = 0.3; feet[1].pos.z = -0.3;
 
   // ---------------- IK: hip + foot target → knee (knee bends forward) ----------------
   function solveLeg(L) {
-    const hip = L.hip, t = L.f.pos, L1 = BODY.thigh, L2 = BODY.shin;
+    const hip = L.hip, t = L.t, L1 = BODY.thigh, L2 = BODY.shin;
     let dy = t.y - hip.y, dz = t.z - hip.z, d = Math.hypot(dy, dz);
     const maxD = L1 + L2 - 1e-4;
     if (d > maxD) { dy *= maxD / d; dz *= maxD / d; d = maxD; }   // out of reach: heel rises
@@ -104,7 +126,13 @@ const Hrishi = (() => {
   // A bump: a short lurch forward with arms thrown out. The game calls this once per hit.
   function stumble(seconds) { stumbleLen = seconds || 0.55; stumbleT = stumbleLen; }
 
-  function update(dt, speed, laneOffset, hurt = 0) {
+  const mixv = (a, b, k) => a + (b - a) * k;
+
+  function update(dt, speed, laneOffset, hurt = 0, riding = false) {
+    // getting on / off: a straight ramp, eased, so it's quick but has no corners
+    rideT = clamp(rideT + (riding ? dt : -dt) / RIDE.blend, 0, 1);
+    ride = rideT * rideT * (3 - 2 * rideT);
+    crank = (crank + (2 * Math.PI * speed * dt) / RIDE.metresPerRev) % (2 * Math.PI);
     runAmt = clamp((speed - 4) / 9, 0, 1);
     const cyc = clamp(speed * GAIT.strideK, GAIT.strideMin, GAIT.strideMax);
     const duty = GAIT.dutyJog + (GAIT.dutyRun - GAIT.dutyJog) * runAmt;
@@ -143,6 +171,16 @@ const Hrishi = (() => {
         f.pos.y += (BODY.ankleY - f.pos.y) * stand;
       }
     }
+    // RIDE: each ankle follows its pedal round the crank circle (pedals half a turn apart)
+    for (const L of legs) {
+      const a = crank + (L.f.side < 0 ? 0 : Math.PI);
+      L.pedal.x = L.f.side * RIDE.pedalX;
+      L.pedal.y = RIDE.bbY - RIDE.crank * Math.cos(a);
+      L.pedal.z = RIDE.bbZ + RIDE.crank * Math.sin(a);
+      L.t.x = mixv(L.f.pos.x, L.pedal.x, ride);
+      L.t.y = mixv(L.f.pos.y, L.pedal.y + RIDE.ankleUp, ride);
+      L.t.z = mixv(L.f.pos.z, L.pedal.z - 0.04, ride);
+    }
 
     // pelvis: lowest at mid-stance (twice per cycle), shifts over the planted foot,
     // yaws so the hip follows its swinging leg
@@ -151,30 +189,33 @@ const Hrishi = (() => {
     // limp: extra drop and a shoulder tilt while the hurt (left) leg carries the weight
     const onHurt = Math.max(0, Math.cos(ang));
     bob -= limp * GAIT.limpDrop * onHurt * onHurt;
-    bob *= 1 - stand;
+    bob *= (1 - stand) * (1 - ride);                               // seated: no running bob
     limpRoll = -limp * GAIT.limpTilt * Math.cos(ang);
-    shift = -0.02 * Math.cos(ang);
+    // shifts over the planted foot; on the bike, a small rock toward the pedal pushing down
+    shift = mixv(-0.02 * Math.cos(ang), 0.012 * Math.sin(crank), ride);
     // one smooth wave drives hips, shoulders and arms together (no kinks at foot contact)
-    const wave = Math.cos(2 * Math.PI * (phase - 0.08)) * (1 - stand);   // +1 when the left leg is forward
+    const wave = Math.cos(2 * Math.PI * (phase - 0.08)) * (1 - stand) * (1 - ride);   // +1 when the left leg is forward
     yaw = wave * (0.6 + 0.4 * runAmt);
     lean += (GAIT.lean * runAmt - lean) * Math.min(1, dt * 4);
-    const leanAll = lean + 0.5 * stum;                             // stumble pitches him forward
+    const leanAll = mixv(lean, RIDE.lean, ride) + 0.5 * stum;     // stumble pitches him forward
 
-    // lane change: lean into it, head glances first
-    roll += (clamp(laneOffset * 0.09, -0.22, 0.22) - roll) * Math.min(1, dt * 10);
+    // lane change: lean into it (more on the bike: he and the bike tilt together), head glances first
+    const maxRoll = 0.22 + 0.1 * ride;
+    roll += (clamp(laneOffset * (0.09 + 0.05 * ride), -maxRoll, maxRoll) - roll) * Math.min(1, dt * 10);
     look += (clamp(laneOffset * 0.025, -0.03, 0.03) - look) * Math.min(1, dt * 12);
 
     // hips
-    const hipY = BODY.hipY - 0.04 * runAmt + bob - 0.07 * stum;
+    const hipY = mixv(BODY.hipY - 0.04 * runAmt, RIDE.hipY, ride) + bob - 0.07 * stum;
+    hipZ = RIDE.hipZ * ride;
     legs.forEach((L) => {
       const sd = L.f.side;
-      L.hip.x = sd * BODY.hipHalf + shift; L.hip.y = hipY; L.hip.z = sd * -0.035 * yaw;
+      L.hip.x = sd * BODY.hipHalf + shift; L.hip.y = hipY; L.hip.z = hipZ + sd * -0.035 * yaw;
       solveLeg(L);
     });
 
     // spine (FK): lean forward, shoulders counter-rotate against the hips
     const shY = hipY + (BODY.shoulderY - BODY.hipY) * Math.cos(leanAll);
-    const shZ = (BODY.shoulderY - BODY.hipY) * Math.sin(leanAll);
+    const shZ = hipZ + (BODY.shoulderY - BODY.hipY) * Math.sin(leanAll);
     arms.forEach((A) => {
       const sd = A.side;
       // shoulders counter-rotate against the hips and dip slightly with the swing
@@ -188,6 +229,15 @@ const Hrishi = (() => {
       const flex = (1.0 + 0.1 * runAmt + 0.3 * (0.5 - 0.5 * legFwd)) * (1 - 0.75 * stand);   // arms relax when standing
       A.el.x = A.sh.x + sd * 0.075; A.el.y = A.sh.y - BODY.upperArm * Math.cos(th); A.el.z = A.sh.z + BODY.upperArm * Math.sin(th);
       A.hd.x = A.el.x + sd * 0.01;  A.hd.y = A.el.y - BODY.forearm * Math.cos(th + flex); A.hd.z = A.el.z + BODY.forearm * Math.sin(th + flex);
+      // RIDE: hand on the grip; elbow found like a knee (two equal bones), bent out and down
+      if (ride > 0) {
+        const gx = sd * RIDE.gripX, gy = RIDE.gripY, gz = RIDE.gripZ;
+        const dx = gx - A.sh.x, dy = gy - A.sh.y, dz = gz - A.sh.z, d = Math.hypot(dx, dy, dz);
+        const half = (BODY.upperArm + BODY.forearm) / 2, h = Math.sqrt(Math.max(0, half * half - (d / 2) * (d / 2)));
+        const ex = A.sh.x + dx / 2 + sd * 0.55 * h, ey = A.sh.y + dy / 2 - 0.8 * h, ez = A.sh.z + dz / 2;
+        A.el.x = mixv(A.el.x, ex, ride); A.el.y = mixv(A.el.y, ey, ride); A.el.z = mixv(A.el.z, ez, ride);
+        A.hd.x = mixv(A.hd.x, gx, ride); A.hd.y = mixv(A.hd.y, gy, ride); A.hd.z = mixv(A.hd.z, gz, ride);
+      }
       // stumble: arms thrown out to the sides to catch his balance
       A.el.x += sd * 0.1 * stum; A.hd.x += sd * 0.2 * stum; A.hd.y += 0.16 * stum; A.el.y += 0.05 * stum;
     });
@@ -283,16 +333,16 @@ const Hrishi = (() => {
     curve(kx - kw, ky - kw * 0.3, kx, ky + kw * 0.4, kx + kw, ky - kw * 0.3, C.pantsShade, 0.016);
     const b = along(s.knee, a, 0.75, q3);
     curve(b.x - kw * 0.8, b.y, b.x, b.y + kw * 0.35, b.x + kw * 0.7, b.y - kw * 0.1, C.pantsShade, 0.013);
-    drawShoe(a, !L.f.planted && L.ankle.z < L.knee.z - 0.12 && L.ankle.y > 0.2);
+    drawShoe(a, ride < 0.5 && !L.f.planted && L.ankle.z < L.knee.z - 0.12 && L.ankle.y > 0.2);
   }
 
   function drawSeat() {
-    const hY = legs[0].hip.y, sh = shift;
-    const wl = pt(-0.18 + sh, hY + 0.1, 0), wlx = wl.x, wly = wl.y;
-    const wr = pt(0.18 + sh, hY + 0.1, 0), wrx = wr.x;
-    const bl = pt(-0.175 + sh, hY - 0.06, -0.03 * yaw), blx = bl.x, bly = bl.y;
-    const br = pt(0.175 + sh, hY - 0.06, 0.03 * yaw), brx = br.x, bry = br.y;
-    const cr = pt(sh, hY - 0.12, 0), crx = cr.x, cry = cr.y;
+    const hY = legs[0].hip.y, sh = shift, z = hipZ;
+    const wl = pt(-0.18 + sh, hY + 0.1, z), wlx = wl.x, wly = wl.y;
+    const wr = pt(0.18 + sh, hY + 0.1, z), wrx = wr.x;
+    const bl = pt(-0.175 + sh, hY - 0.06, z - 0.03 * yaw), blx = bl.x, bly = bl.y;
+    const br = pt(0.175 + sh, hY - 0.06, z + 0.03 * yaw), brx = br.x, bry = br.y;
+    const cr = pt(sh, hY - 0.12, z), crx = cr.x, cry = cr.y;
     ctx.beginPath();
     ctx.moveTo(wlx, wly); ctx.lineTo(wrx, wly);
     ctx.quadraticCurveTo(wrx + 0.02 * S, (wly + bry) / 2, brx, bry);
@@ -359,12 +409,12 @@ const Hrishi = (() => {
   const line = (x1, y1, cx, cy, x2, y2, color, w) => curve(x1 * S, y1 * S, cx * S, cy * S, x2 * S, y2 * S, color, w);
 
   function drawUpper() {
-    const hip = pt(shift, legs[0].hip.y, 0);
+    const hip = pt(shift, legs[0].hip.y, hipZ);
     ctx.save();
     ctx.translate(hip.x, hip.y);
     ctx.rotate(yaw * 0.035);                                   // gentle sway with the stride
-    // seen from behind, pitching forward makes the back look shorter
-    ctx.scale(1, Math.cos(lean + 0.5 * stum) / Math.cos(lean));
+    // seen from behind, pitching forward makes the back look shorter (riding: leaning over the bars)
+    ctx.scale(1, Math.cos(lean + 0.5 * stum) / Math.cos(lean) * (1 - 0.07 * ride));
 
     // hoodie body
     art(shape(HOODIE), C.hoodie, () => {
@@ -410,6 +460,50 @@ const Hrishi = (() => {
     ctx.restore();
   }
 
+  // ---------------- THE BIKE HE RIDES ----------------
+  // Seen from behind most of a bike is edge-on, so each part is a projected line with a width.
+  function bar(pts, color, w) {                    // outlined stroke through 3D points
+    ctx.beginPath();
+    pts.forEach((p, i) => { const q = pt(p[0], p[1], p[2]); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = C.line; ctx.lineWidth = (w + 0.03) * S; ctx.stroke();
+    ctx.strokeStyle = color; ctx.lineWidth = w * S; ctx.stroke();
+  }
+  function wheel(zc) {                             // edge-on: a tall thin tyre
+    const pts = [];
+    for (let i = 0; i <= 16; i++) { const a = (i / 16) * 2 * Math.PI; pts.push([0, RIDE.R + RIDE.R * Math.sin(a), zc + RIDE.R * Math.cos(a)]); }
+    bar(pts, C.bikeTyre, 0.05);
+  }
+  // far parts: front wheel, fork, bars, frame, saddle, cranks (drawn before his legs)
+  function drawBikeBack() {
+    const R = RIDE, head = [0, 0.86, R.gripZ + 0.02];
+    wheel(R.frontZ);
+    bar([[0, R.R, R.frontZ], head], C.bikeMetal, 0.035);                                   // fork
+    bar([[-R.gripX - 0.03, R.gripY, R.gripZ - 0.03], [-0.12, R.gripY + 0.03, R.gripZ + 0.04], [0, R.gripY + 0.01, R.gripZ + 0.05],
+         [0.12, R.gripY + 0.03, R.gripZ + 0.04], [R.gripX + 0.03, R.gripY, R.gripZ - 0.03]], C.bikeMetal, 0.03);   // handlebar
+    bar([[0, R.gripY + 0.01, R.gripZ + 0.05], head], C.bikeMetal, 0.035);                  // stem
+    for (const sd of [-1, 1]) {
+      bar([[sd * (R.gripX - 0.04), R.gripY, R.gripZ - 0.03], [sd * (R.gripX + 0.07), R.gripY - 0.005, R.gripZ - 0.04]], C.bikeTyre, 0.045);   // grips
+      bar([[sd * (R.gripX - 0.07), R.gripY + 0.02, R.gripZ - 0.01], [sd * (R.gripX + 0.02), R.gripY - 0.04, R.gripZ - 0.12]], C.bikeMetal, 0.018);   // brake levers
+    }
+    bar([head, [0, R.bbY, R.bbZ], [0, R.hipY - 0.1, R.hipZ - 0.02]], C.bikeFrame, 0.05);   // down tube, seat tube
+    bar([[-0.08, R.hipY - 0.06, R.hipZ - 0.06], [0.08, R.hipY - 0.06, R.hipZ - 0.06]], C.bikeSeat, 0.07);   // saddle
+    for (const L of legs) bar([[L.f.side * 0.05, R.bbY, R.bbZ], [L.pedal.x, L.pedal.y, L.pedal.z]], C.bikeMetal, 0.03);   // cranks
+    for (const L of legs) bar([[L.pedal.x - 0.05, L.pedal.y, L.pedal.z], [L.pedal.x + 0.05, L.pedal.y, L.pedal.z]], C.bikeTyre, 0.035);   // pedals
+  }
+  // near parts: rear wheel between his legs, mudguard, rack and a rear light (drawn last)
+  function drawBikeFront() {
+    const R = RIDE;
+    wheel(R.rearZ);
+    const guard = [];
+    for (let i = 0; i <= 6; i++) { const a = Math.PI * (0.55 + 0.35 * i / 6); guard.push([0, R.R + (R.R + 0.04) * Math.sin(a), R.rearZ - (R.R + 0.04) * Math.cos(a)]); }
+    bar(guard, C.bikeFrame, 0.055);                                                          // mudguard, back half of the wheel
+    bar([[-0.09, R.R * 2 + 0.07, R.rearZ + 0.05], [0.09, R.R * 2 + 0.07, R.rearZ + 0.05]], C.bikeMetal, 0.03);   // rack
+    const l = pt(0, R.R + 0.2, R.rearZ - R.R - 0.02);                                       // rear light on the guard
+    ctx.fillStyle = REAR_LIGHT; ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, 0.015 * S);
+    ctx.beginPath(); ctx.roundRect(l.x - 0.035 * S, l.y - 0.025 * S, 0.07 * S, 0.05 * S, 0.01 * S); ctx.fill(); ctx.stroke();
+  }
+
   // ---------------- DRAW ----------------
   const legOrder = [legs[0], legs[1]];
   function draw(c, x, y, scale, tint = 0, light = [1, 1, 1]) {
@@ -417,14 +511,20 @@ const Hrishi = (() => {
     setTint(tint, light);
     // shadow shrinks a little when the body is in the air
     ctx.fillStyle = "rgba(0,0,0,0.28)";
-    ctx.beginPath(); ctx.ellipse(x + shift * S, y + 0.02 * S, 0.33 * S * (1 - bob * 2), 0.085 * S, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + shift * S, y + 0.02 * S, 0.33 * S * (1 - bob * 2) * (1 - 0.35 * ride), 0.085 * S * (1 + 1.2 * ride), 0, 0, Math.PI * 2); ctx.fill();
 
     ctx.save();
-    ctx.translate(x, y);
+    // lean pivot: his feet when running; where the rear tyre meets the road when riding
+    // (that point sits lower on screen, because it's nearer the camera)
+    const pivot = 0.2 * S * ride;
+    ctx.translate(x, y + pivot);
     ctx.rotate(roll + limpRoll - 0.08 * stum);
+    ctx.translate(0, -pivot);
     ctx.lineJoin = "round";
     // painter's order: further from the camera first
     if (legOrder[0].knee.z < legOrder[1].knee.z) { const t = legOrder[0]; legOrder[0] = legOrder[1]; legOrder[1] = t; }
+    // the bike appears with him: it fades in while he gets on (no pop), fades out as he gets off
+    if (ride > 0) { ctx.globalAlpha = ride; drawBikeBack(); ctx.globalAlpha = 1; }
     drawLeg(legOrder[0]); drawLeg(legOrder[1]);
     drawSeat();
     drawUpper();
@@ -432,8 +532,9 @@ const Hrishi = (() => {
     // the arm further from the camera goes first
     if (arms[0].el.z > arms[1].el.z) { drawArm(arms[0]); drawArm(arms[1]); }
     else { drawArm(arms[1]); drawArm(arms[0]); }
+    if (ride > 0) { ctx.globalAlpha = ride; drawBikeFront(); ctx.globalAlpha = 1; }
     ctx.restore();
   }
 
-  return { update, draw, stumble, name: "Hrishi", _arms: arms };   // _arms: exposed for the smoothness test
+  return { update, draw, stumble, name: "Hrishi", _arms: arms, _legs: legs };   // _arms: exposed for the smoothness test
 })();

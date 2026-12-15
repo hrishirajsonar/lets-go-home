@@ -285,7 +285,7 @@ function update(dt) {
   // ease toward the target lane instead of teleporting
   const targetX = runner.lane * CFG.laneWidth;
   runner.x += (targetX - runner.x) * Math.min(1, dt * CFG.laneLerp);
-  Hrishi.update(dt, game.speed, targetX - runner.x, hurtAmount());
+  Hrishi.update(dt, game.speed, targetX - runner.x, hurtAmount(), game.state === "run" && game.ride > 0);
   game.flash = Math.max(0, game.flash - dt);
   if (game.state === "run") {
     // the director hands out the hazard rows that are now spawnZ ahead

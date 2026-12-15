@@ -16,4 +16,4 @@ Read [DESIGN.md](DESIGN.md) before making changes: it holds the concept, damage 
 - Plain HTML + JavaScript, no framework, no build step, no dependencies. Run by opening `index.html`.
 - Everything drawn in code on a 2D canvas; no image files.
 - Tunable numbers live in the CONFIG section of `index.html`.
-- Dev tools: `tools/pose-sheet.html?speed=14`, `node tools/arm-smoothness.js`.
+- Dev tools: `tools/pose-sheet.html?speed=14` (`&ride=1` on the bike), `node tools/arm-smoothness.js`.

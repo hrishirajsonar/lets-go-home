@@ -49,7 +49,9 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - Bump (`stumble(seconds)`): short lurch forward (back foreshortens, body drops) with arms thrown out.
 - Standing: below ~1.5 m/s the gait fades into a stand (feet together, arms relaxed), so stopping never freezes him mid-stride.
 - Tint (`tint` 0..1): every colour but the outline mixed toward red; the game makes it blink rather than hold, because a steady red turns the green hoodie brown.
-- Dev tools: `tools/pose-sheet.html?speed=14&hurt=1&tint=0.3` (one stride frame by frame), `node tools/arm-smoothness.js [speed] [hurt]` (hand motion per frame; spikes = popping).
+- Riding (`riding` flag, M4.2): the same two-bone legs, solved toward the pedals instead of the road; the pedals turn once per 7 m. Hands go to the grips (elbow found like a knee, bent out and down), torso leans 0.5 rad, no running bob or arm swing. Getting on and off is a 0.25 s eased blend of foot targets, hips, arms and lean; the ridden bike fades in with it. The foot targets are blended in a separate vector, so the running gait keeps its own state and picks up where it left off.
+- The ridden bike belongs to the rig, not to `js/bike.js`: seen from behind, its front parts (front wheel, bars, frame, cranks) go behind his legs and its rear wheel, mudguard and rear light go in front, so it has to be drawn in the middle of his own draw order. Wide bars with grips and brake levers showing past his hands sell "hands on the handlebar". He and the bike lean together into lane changes, pivoting at the rear tyre's contact with the road. The bike never turns red with the hurt tint; the rear light ignores the light of the hour.
+- Dev tools: `tools/pose-sheet.html?speed=14&hurt=1&tint=0.3&ride=1` (one stride, or one crank turn, frame by frame), `node tools/arm-smoothness.js [speed] [hurt] [ride]` (hand motion per frame; spikes = popping).
 
 ## Pedestrians (`js/pedestrians.js`)
 - Simple front-facing clipart figures (same outline style as Hrishi), not Hrishi's IK rig: they are obstacles seen for ~2 s, so readable beats detailed.
@@ -76,6 +78,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Bike risk from speed, not random accidents | Random punishment feels unfair | Random accident chance |
 | Director places the bike and plans its stretch at bike speed | Rows planned for running speed come too fast to dodge on the bike (0.46 s apart at level 6); planning the stretch keeps the reaction-time guarantee | Bike spawned anywhere, rows unchanged |
 | Ride measured in metres, one bike per level, early | The director knows where a ride can happen; every roll can beat par | Ride in seconds; bikes from level 2 |
+| Ridden bike drawn by the rig; parked bike by js/bike.js | From behind the bike sits both behind and in front of his legs, so only the rig can draw it in the right order; the parked one is a world object like a barrier | One bike module drawing both |
 | One danger timer for hurt and police chase | Same rule, one code path; edge cases (ride ending mid-chase, grabbing a bike while hurt) settle themselves | Two separate timers |
 | Siren and all sound in M5 | Audio needs a first tap and a mute button; build that once with the homecoming tune | Siren in M4 |
 | Generated tune + quote as v1 surprise | Free, instant, unique | AI music API (cost, exposed key); memes (copyright) |
@@ -127,7 +130,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
   - [x] M3.5 Sky: afternoon -> sunset -> dusk via a light colour applied to every colour; lit windows and streetlights
 - [ ] M4 Bike: pickup, speed boost, police chase
   - [x] M4.1 Pickup and ride: js/bike.js, one bike per level, 1.6x for 250 m, ride bar; stretch planned at bike speed (Hrishi still runs: placeholder)
-  - [ ] M4.2 Riding pose: Hrishi pedals using his leg IK, hands on the bars, getting on and off blends
+  - [x] M4.2 Riding pose: Hrishi pedals using his leg IK, hands on the bars, getting on and off blends
   - [ ] M4.3 Police chase: a hit on the bike starts a 5 s chase (car, lights, bar); one danger timer; "Caught"
   - [ ] M4.4 Medals: gold under par, silver clean, bronze home; best medal per roll on the title
   - Later: medals against par (gold = under par, only possible with the bike; silver = clean; bronze = home)
