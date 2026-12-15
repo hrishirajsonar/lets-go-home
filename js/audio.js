@@ -109,6 +109,17 @@ const Sound = (() => {
       for (let i = 0; i < 4; i++) noise(t + 0.03 + i * 0.045, 0.18, 0.002, 0.05, "bandpass", 3200 + i * 300, 4);
     }
   }
+  // the front door: a latch click as it opens; a soft wooden thud and the click as it shuts
+  function door(shut = false) {
+    if (!ready()) return;
+    const t = now();
+    if (shut) {
+      tone(t, 120, 0.4, 0.004, 0.2, "sine", 55);
+      noise(t, 0.22, 0.003, 0.1, "lowpass", 700);
+    }
+    noise(t + (shut ? 0.05 : 0), 0.14, 0.001, 0.035, "bandpass", 2600, 3);
+    tone(t + (shut ? 0.06 : 0.01), 1400, 0.04, 0.001, 0.04, "square");
+  }
   function bell() {
     if (!ready()) return;
     const t = now();
@@ -188,6 +199,6 @@ const Sound = (() => {
 
   return {
     unlock, suspend, toggleMute, get muted() { return muted; }, get running() { return !!ac && ac.state === "running"; },
-    dice, diceLand, bump, bell, chime, sting, tick, siren, play, render,
+    dice, diceLand, bump, bell, door, chime, sting, tick, siren, play, render,
   };
 })();

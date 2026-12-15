@@ -86,5 +86,5 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 - [ ] M6 Polish and deploy
   - [x] M6.1 Phone ready: touch wording, full height (dvh), safe areas, pause when hidden, `?fps=1`, tab icon drawn in code
   - [x] M6.2 Deployed on GitHub Pages; phone test checklist in docs/phone-test.md
-  - [ ] M6.3 Arriving home: the road ends at Hrishi's house
+  - [x] M6.3 Arriving home: the road ends at Hrishi's house; he walks in and the door closes, then the home screen
   - [ ] M6.4 Fixes from the phone test

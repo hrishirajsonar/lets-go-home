@@ -36,7 +36,7 @@ Bike (v1's only vehicle): pickup in a lane, about 1.6 times faster for a limited
 - The police car (`js/police.js`) is visual only. The camera is ~4.9 m up and Hrishi 4 m ahead of it, so a car right behind him is mostly below the screen: only the front of a tall hood shows ("POLICE" across it, headlights lighting the road around him). The roof light bar is off-screen, so its flashing is drawn as red and blue light spilling up from the bottom corners. It follows his lane with a lag, drops back when the chase ends, and pulls up close when he's caught.
 
 ## Reward at home
-Coins: 10 x roll x medal multiplier (bronze 1, silver 1.5, gold 2), only for reaching home; the running total is saved and shown on the title (revised in M5: an unsaved number rewards nothing). A homecoming tune generated in the browser with Web Audio from the run (roll = length, medal = mood, bike = a bell motif, time = melody seed), and a quote from our own list (about 30 lines, no repeat within 5 runs). Later: avatar shop for the coins, a house to arrive at (M6), AI-generated music via a small backend (never an API key in the client).
+Coins: 10 x roll x medal multiplier (bronze 1, silver 1.5, gold 2), only for reaching home; the running total is saved and shown on the title (revised in M5: an unsaved number rewards nothing). A homecoming tune generated in the browser with Web Audio from the run (roll = length, medal = mood, bike = a bell motif, time = melody seed), and a quote from our own list (about 30 lines, no repeat within 5 runs). Later: avatar shop for the coins, AI-generated music via a small backend (never an API key in the client).
 
 ## Sound (`js/audio.js`, M5.1)
 - Everything made in code with Web Audio: oscillators and filtered noise through short envelopes, no sound files (same rule as the graphics).
@@ -52,8 +52,14 @@ Coins: 10 x roll x medal multiplier (bronze 1, silver 1.5, gold 2), only for rea
 - Length: 2-4 bars by roll plus an ending bar on the root: 5.5-12 s. The bike adds a bell ring-ring after bar 1 and on the last chord. The run time seeds the melody, so the same run always gives the same tune and different runs differ.
 - `node tools/tune-check.js` checks it as a score; `tools/tune.html` plays any run's tune and draws its piano roll.
 
+## Arriving home (M6.3)
+- The road ends at Hrishi's house: two storeys facing up the street, a red door in the middle lane, every window lit, a hedge and a tree either side. It stands 30 m past the end of the route, so it comes into view about 60 m before the end of the last level. Past it the street becomes a lawn; buildings, streetlights and lane lines stop at its front.
+- When the route ends the run time stops (the arrival never costs time). He moves to the middle lane and the street brakes on a smooth curve (a cubic Hermite from running speed to walking speed, 1.6-3.4 s) to a stop 2.5 m short of the door.
+- The camera is fixed, so from there he walks on by himself at 1.8 m/s (`runner.z` grows) while the door swings open (latch click; the tune starts) and warm light spills onto the road. The doorway is a real hole in the wall: once he's through, he's drawn behind the front, so the frame and then the closing door (soft thud) hide him. Then the home screen fades in over the house.
+- `houseGap`, `doorStop` and `walkSpeed` are in CFG.
+
 ## Home screen (M5.3)
-Things arrive in order, so each gets its moment: the screen fades in (0.7 s), the medal pops and the tune starts (1.0 s), coins count up with a tick (1.4-2.3 s, at most one tick per 45 ms), the quote fades in (2.4 s). Under them: the medal line, time against par, best for the roll, bumps and the next medal to aim for. The coin total shows top left on the title screen. Quotes come from `js/quotes.js` (our own lines), never one of the last 5 shown.
+Things arrive in order, so each gets its moment: the tune has started as the door opened (M6.3); the screen fades in (0.7 s), the medal pops (1.0 s), coins count up with a tick (1.4-2.3 s, at most one tick per 45 ms), the quote fades in (2.4 s). Under them: the medal line, time against par, best for the roll, bumps and the next medal to aim for. The coin total shows top left on the title screen. Quotes come from `js/quotes.js` (our own lines), never one of the last 5 shown.
 
 ## Visual style and tech
 - 2D canvas drawn as a pseudo-3D road (lanes meet at the horizon; `scale = focal / z`). Fixed camera; only the runner moves between lanes.
@@ -108,6 +114,10 @@ Things arrive in order, so each gets its moment: the screen fades in (0.7 s), th
 | Coins scale with roll and medal | Higher roll still pays more (design rule), and gold must be worth more than bronze | Roll only |
 | Tune composed as data, played by the sound module | The music can be tested in Node without audio; the dev page draws what it plays | Composing and playing in one step |
 | Pentatonic melody snapped to chord notes on strong beats | Random notes from a pentatonic scale rarely clash; snapping keeps melody and chords agreeing | Free random walk on the full major scale |
+| The house is a world object past the end of the route | It comes into view on the last level and stays in perspective; no cut to a separate scene | A house drawn on the home screen |
+| Arrival: street stops, then Hrishi walks in on his own | The camera is fixed and he always stands 4 m in front of it; scrolling the world into the door would fly the camera into the house | Scrolling the world all the way to the door |
+| Doorway as a real hole in the wall; draw order hides him | The painter's algorithm already sorts by depth, so walking through the door and the door closing need no special cases | Fading him out (overlapping parts show through a half-transparent figure) |
+| Run time stops at the end of the route | The arrival is a reward, not part of the race; par stays unchanged | Timing until the door closes |
 | Pause a run when the page is hidden; resume only on a tap | Coming back straight into a moving street means a bump before you've looked; sound keeps playing in the background otherwise | Keep running (the browser throttles it anyway); auto-resume on return |
 | Prompts say "Tap" on touch screens, "Press Space" with a keyboard (`pointer: coarse`) | "Tap or press Space" reads as noise on a phone | One text for everyone |
 | Tab and home-screen icon drawn in code at startup | Keeps the no-image-files rule; the same drawing scales to 64 and 180 px | An icon file |
@@ -174,7 +184,7 @@ Things arrive in order, so each gets its moment: the screen fades in (0.7 s), th
 - [ ] M6 Polish and deploy: shareable link, phone test, arriving home
   - [x] M6.1 Phone ready: touch-aware wording, full visible height (100dvh), safe areas for notches, pause when hidden (sound off, tap to carry on), ?fps=1 counter, tab icon drawn in code
   - [x] M6.2 Deploy: GitHub Pages from main (https://hrishirajsonar.github.io/lets-go-home/), play link in the README, phone test checklist (docs/phone-test.md)
-  - [ ] M6.3 Arriving home: the road ends at Hrishi's house; he walks to the door, it opens with warm light, then the home screen
+  - [x] M6.3 Arriving home: the road ends at Hrishi's house; he walks to the door, it opens with warm light, then the home screen
   - [ ] M6.4 Fixes from the phone test
 - [ ] M7 Daily challenge: seed from the date (same roll and street for everyone), Wordle-style share line
 

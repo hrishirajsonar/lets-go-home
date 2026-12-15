@@ -83,6 +83,10 @@ const CFG = {
   medalMargin: 0.5,    // gold needs a time this many seconds under par (M4.4)
   coinsPerLevel: 10,   // coins for reaching home = this x roll x medal multiplier (M5.3)
   coinMedalMul: [1, 1.5, 2],      // bronze, silver, gold
+  // arriving home (M6.3)
+  houseGap: 30,        // the house stands this far past the end of the route
+  doorStop: 2.5,       // the street stops this far short of the door; then he walks in on his own
+  walkSpeed: 1.8,      // his walking speed up to and through the door, m/s
   chaseTime: 5,        // seconds of police chase after a bump on the bike; a second bump inside it: "Caught" (M4.3)
   injuredSpeed: 0.6,   // road speed while limping, times baseSpeed
   stumbleTime: 0.55,   // seconds of the bump stumble
@@ -137,7 +141,7 @@ const SHOW_FPS = new URLSearchParams(location.search).has("fps");
 const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, stumble: 0, endT: 0,
                danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt", medal: 0, newMedal: false, stung: false, tuned: false,
                coins: 0, coinTotal: 0, coinShown: 0, lastTick: 0, quote: "",
-               paused: false, diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
+               paused: false, houseAt: Infinity, arrive: null, diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
                level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false, tod: 0,
                ride: 0, bikeUsed: false };          // ride = metres of bike ride left
 const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zone" };
@@ -146,7 +150,7 @@ const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zon
 const FORCED_ROLL = Math.min(6, Math.max(0, Math.round(+new URLSearchParams(location.search).get("roll")) || 0));   // 0 = random
 // dev shortcut: index.html?tod=0.7 freezes the time of day (0 afternoon .. 1 dusk)
 const FORCED_TOD = new URLSearchParams(location.search).has("tod") ? Math.min(1, Math.max(0, +new URLSearchParams(location.search).get("tod") || 0)) : -1;
-const runner = { lane: 0, x: 0 };
+const runner = { lane: 0, x: 0, z: CFG.playerZ };   // z only changes when he walks into the house
 
 // =====================================================================
 // PROJECTION — turns a 3D world point into a 2D screen point.
@@ -234,7 +238,8 @@ function toTitle() {
   game.state = "title";
   Dice.reset();
   Peds.reset({}); Barriers.reset({}); Bike.reset({}); Police.reset();   // clear the street of the last run
-  runner.lane = 0;
+  runner.lane = 0; runner.z = CFG.playerZ;
+  game.houseAt = Infinity;                                // no house on the title screen
 }
 
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
@@ -242,7 +247,10 @@ function newRun(roll) {
   Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt", stung: false, tuned: false, coins: 0, coinShown: 0, paused: false,
                         level: -1, banner: 0, roll, runTime: 0, best: null, newBest: false, ride: 0, bikeUsed: false });
   game.runs++;
-  runner.lane = 0; runner.x = 0;
+  runner.lane = 0; runner.x = 0; runner.z = CFG.playerZ;
+  // the house: houseGap past the end of the route (the route starts where the road is now)
+  game.houseAt = game.dist + CFG.levelSeconds * CFG.baseSpeed * roll + CFG.houseGap;
+  game.arrive = null;
   const seed = (Math.random() * 1e9) | 0;
   Level.start({
     roll, seed, levelLength: CFG.levelSeconds * CFG.baseSpeed, types: CFG.levelTypes,
@@ -354,24 +362,22 @@ function update(dt) {
       if (game.time - game.lastTick > 0.045) { game.lastTick = game.time; Sound.tick(); }
     }
   }
-  // the homecoming tune starts as the medal pops in (js/tune.js writes it, js/audio.js plays it)
-  if (game.state === "home" && !game.tuned && game.endT > CFG.endFadeIn + 0.3) {
-    game.tuned = true;
-    stopTune = Sound.play(Tune.compose({ roll: game.roll, time: game.runTime, medal: game.medal, bike: game.bikeUsed }).notes);
-  }
   // time of day follows the route home; back on the title screen a new afternoon fades in
   const todTarget = game.state === "title" ? 0 : Level.state().totalFrac;
   game.tod += (todTarget - game.tod) * Math.min(1, dt * 1.5);
   updateSky(FORCED_TOD >= 0 ? FORCED_TOD : game.tod);
   game.banner = Math.max(0, game.banner - dt);
-  game.speed += (target - game.speed) * Math.min(1, dt * ease);
-  game.dist += game.speed * dt;
+  if (game.state === "arrive") updateArrive(dt);          // the arrival sets speed and distance itself
+  else {
+    game.speed += (target - game.speed) * Math.min(1, dt * ease);
+    game.dist += game.speed * dt;
+  }
   if (game.ride > 0) game.ride = Math.max(0, game.ride - game.speed * dt);   // the ride is a distance
   game.hintTimer = Math.max(0, game.hintTimer - dt);
   // ease toward the target lane instead of teleporting
   const targetX = runner.lane * CFG.laneWidth;
   runner.x += (targetX - runner.x) * Math.min(1, dt * CFG.laneLerp);
-  Hrishi.update(dt, game.speed, targetX - runner.x, hurtAmount(), game.state === "run" && game.ride > 0);
+  Hrishi.update(dt, heroSpeed(), targetX - runner.x, hurtAmount(), game.state === "run" && game.ride > 0);
   game.flash = Math.max(0, game.flash - dt);
   Police.update(dt, game.danger > 0 && game.dangerKind === "police", runner.x);
   if (game.state === "run") {
@@ -396,7 +402,7 @@ function update(dt) {
     const hit = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth, camH)
              || Barriers.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth);
     if (hit) onHit(hit);
-  } else if (game.state === "over" || game.state === "home") {
+  } else if (game.state === "over" || game.state === "home" || game.state === "arrive") {
     Peds.update(dt, game.speed, false);                    // everyone stops; a thrown one still lands
     Barriers.update(dt, game.speed);
     Bike.update(dt, game.speed);
@@ -464,8 +470,64 @@ function nextQuote() {
   return q.text;
 }
 
+// =====================================================================
+// ARRIVING HOME (M6.3). The house stands houseGap past the end of the route, across the street,
+// so it comes into view on the last level. When the route ends (run time stops there, so this
+// never costs time), the street brakes smoothly to a stop doorStop short of the door. The camera
+// is fixed, so from then on Hrishi walks on by himself (runner.z grows) while the door swings
+// open; the doorway is a real hole in the wall, so once he's through, the wall and then the
+// closing door hide him. Then the home screen.
+// =====================================================================
+const houseZ = () => game.houseAt - game.dist;           // Infinity when there's no house
+const smooth = (u) => u * u * (3 - 2 * u);
+// Cubic Hermite curve from 0 to 1 with start slope m0 and end slope m1: the braking distance
+// as a share of the stretch, so speed goes smoothly from running speed to walking speed and
+// the street stops exactly where it should.
+const hermite = (u, m0, m1) => (u * u * u - 2 * u * u + u) * m0 + (3 * u * u - 2 * u * u * u) + (u * u * u - u * u) * m1;
+
+function startArrive() {
+  game.state = "arrive"; game.ride = 0;
+  runner.lane = 0;                                         // the door is in the middle lane
+  const D = Math.max(1, houseZ() - CFG.playerZ - CFG.doorStop);
+  const v0 = Math.max(game.speed, CFG.walkSpeed), v1 = CFG.walkSpeed;
+  const T = clamp(2 * D / (v0 + v1), 1.6, 3.4);            // about the time a steady brake would take
+  game.arrive = { phase: "brake", t: 0, T, D, d0: game.dist, m0: v0 * T / D, m1: v1 * T / D, door: 0, walk: 0, shut: false };
+}
+
+function updateArrive(dt) {
+  const A = game.arrive;
+  A.t += dt;
+  if (A.phase === "brake") {
+    const u = Math.min(1, A.t / A.T), d = A.d0 + A.D * hermite(u, A.m0, A.m1);
+    if (dt > 0) game.speed = (d - game.dist) / dt;
+    game.dist = d;
+    if (u >= 1) { A.phase = "walk"; A.t = 0; game.speed = 0; Sound.door(false); startTune(); }
+  } else if (A.phase === "walk") {                          // street still; he walks to the door as it opens
+    A.walk = CFG.walkSpeed;
+    A.door = smooth(clamp(A.t / 0.8, 0, 1));
+    runner.z += A.walk * dt;
+    if (runner.z > houseZ() + 1.4) { A.phase = "close"; A.t = 0; }
+  } else {                                                  // inside: he slows down, the door swings shut
+    A.walk = CFG.walkSpeed * clamp(1 - A.t / 0.6, 0, 1);
+    runner.z += A.walk * dt;
+    A.door = 1 - smooth(clamp(A.t / 0.55, 0, 1));
+    if (A.t > 0.55 && !A.shut) { A.shut = true; Sound.door(true); }
+    if (A.t > 1.0) { game.state = "home"; game.endT = 0; }
+  }
+}
+// how fast his legs should move: the road's speed, or his own walk once the street has stopped
+const heroSpeed = () => (game.state === "arrive" && game.arrive.phase !== "brake" ? game.arrive.walk : game.speed);
+
+// the homecoming tune starts as the door opens (js/tune.js writes it, js/audio.js plays it)
+function startTune() {
+  if (game.tuned) return;
+  game.tuned = true;
+  stopTune = Sound.play(Tune.compose({ roll: game.roll, time: game.runTime, medal: game.medal, bike: game.bikeUsed }).notes);
+}
+
 function finishRun() {
-  game.state = "home"; game.endT = 0; game.danger = 0;
+  startArrive();                                          // walk in first; the home screen comes after
+  game.endT = 0; game.danger = 0;
   const prev = loadBest(game.roll);
   game.newBest = prev === null || game.runTime < prev;
   game.best = game.newBest ? game.runTime : prev;
@@ -549,9 +611,11 @@ function drawSky() {
 }
 
 function drawGround() {
-  const far = CFG.drawDistance, near = 0.8;
+  const hz = houseZ(), far = Math.min(CFG.drawDistance, hz), near = 0.8;
   // ground under everything (in case anything peeks through)
   ctx.fillStyle = rgb(lit(PAL.walk)); ctx.fillRect(0, horizon, W, H - horizon);
+  // past the house the street ends: a lawn
+  if (hz < CFG.drawDistance) groundStrip(-80, 80, hz, CFG.drawDistance, fogged(HC.grass, (hz + CFG.drawDistance) / 2));
   // sidewalk and road, with alternating bands so speed is visible
   const band = 3, off = game.dist % (band * 2);
   for (let z = far - ((far + off) % (band * 2)); z > near - band * 2; z -= band) {
@@ -572,7 +636,7 @@ function drawGround() {
   const period = CFG.dashLen + CFG.dashGap, doff = game.dist % period;
   for (let z = period - doff; z < far; z += period) {
     for (const lx of [-CFG.laneWidth / 2, CFG.laneWidth / 2]) {
-      groundStrip(lx - 0.08, lx + 0.08, Math.max(z, near), z + CFG.dashLen, rgb(lit(PAL.line)));
+      groundStrip(lx - 0.08, lx + 0.08, Math.max(z, near), Math.min(z + CFG.dashLen, far), rgb(lit(PAL.line)));
     }
   }
   // haze where the road meets the sky
@@ -639,7 +703,7 @@ function drawPole(p) {
 // The runner lives in js/hrishi.js. The game only tells him how fast the road moves
 // and how far he still has to go to reach his lane, then where to stand on screen.
 function drawRunner() {
-  const p = project(runner.x, 0, CFG.playerZ);
+  const p = project(runner.x, 0, runner.z);
   // while hurt he blinks red (short flashes, his real colours in between),
   // blinking faster as the timer runs out
   const h = hurtAmount(), beat = 7 + (1 - game.danger / CFG.injuredTime) * 9;
@@ -664,10 +728,106 @@ function drawBike(item) {
   Bike.draw(ctx, item.b, p.x, p.y, p.s, SKY.fog, fogAmount(item.b.z), SKY.light);
 }
 
+// HRISHI'S HOUSE (M6.3): two storeys facing up the street, red door in the middle lane, every
+// window lit, a hedge either side. Seen from the front only: the camera is between its side walls.
+const HOUSE = { half: 4.8, wallH: 6.2, roofH: 9.4, doorHalf: 0.65, doorH: 2.3, hall: 3 };
+const HC = {
+  wall: [236, 214, 180], plinth: [168, 146, 128], trim: [246, 240, 228], roof: [150, 74, 60], chimney: [160, 96, 78],
+  door: [176, 60, 48], knob: [226, 186, 90], hedge: [74, 112, 72], leaves: [82, 122, 78], grass: [102, 136, 90],
+  mat: [124, 88, 62], trunk: [98, 72, 58], glass: [255, 206, 122], hall: [255, 222, 168], hallFloor: [206, 150, 98],
+  flowers: [[236, 92, 120], [250, 210, 90], [240, 150, 190]],
+};
+function rect3(x1, y1, x2, y2, z, color) { poly([[x1, y1, z], [x2, y1, z], [x2, y2, z], [x1, y2, z]], color); }
+function pathRect(x1, y1, x2, y2, z) {
+  [[x1, y1], [x2, y1], [x2, y2], [x1, y2]].forEach(([x, y], i) => { const p = project(x, y, z); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); });
+  ctx.closePath();
+}
+const disc = (x, y, z, r, color) => { const c = project(x, y, z); ctx.fillStyle = color; ctx.beginPath(); ctx.arc(c.x, c.y, r * c.s, 0, Math.PI * 2); ctx.fill(); };
+
+// Behind the front: trees peeking over the roof, and (door open) the warm hall he walks into.
+function drawHouseBack(item) {
+  const z = item.hz, H = HOUSE;
+  for (const side of [-1, 1]) {                            // a tree in the garden either side
+    const tz = z + 2.5, tx = side * 6.3;
+    rect3(tx - 0.2, 0, tx + 0.2, 3.4, tz, fogged(HC.trunk, tz));
+    for (const [dx, y, r, k] of [[-0.9, 3.9, 1.4, 0.8], [0.9, 4.1, 1.5, 0.9], [0, 5.1, 1.6, 1]]) disc(tx + dx, y, tz, r, fogged(shade(HC.leaves, k), tz));
+  }
+  if (item.door > 0.01) {
+    const hb = z + H.hall;
+    poly([[-1.3, 0, z], [1.3, 0, z], [1.3, 0, hb], [-1.3, 0, hb]], glowing(HC.hallFloor, z));
+    rect3(-1.8, 0, 1.8, 3.2, hb, glowing(HC.hall, z));
+    rect3(-0.4, 1.3, 0.4, 1.9, hb, glowing([150, 104, 80], z));     // a picture on the hall wall
+    rect3(-0.32, 1.37, 0.32, 1.83, hb, glowing([126, 172, 196], z));
+  }
+}
+
+function drawHouseFront(item) {
+  const z = item.hz, H = HOUSE, dh = H.doorHalf, open = item.door, col = (c) => fogged(c, z);
+  // hedge either side, with a bumpy top
+  for (const side of [-1, 1]) {
+    const x1 = side * H.half, x2 = side * (WALL_X + 12);
+    rect3(Math.min(x1, x2), 0, Math.max(x1, x2), 1.2, z, col(HC.hedge));
+    for (let x = H.half + 0.5; x < WALL_X + 12; x += 1) disc(side * x, 1.2, z, 0.55, col(HC.hedge));
+  }
+  // the door, swung in by `open` (hinged on the left jamb). Drawn before the wall, which goes over its edges.
+  const th = open * 1.75, fx = -dh + 2 * dh * Math.cos(th), fz = z + 2 * dh * Math.sin(th);
+  poly([[-dh, 0, z], [fx, 0, fz], [fx, H.doorH, fz], [-dh, H.doorH, z]], col(shade(HC.door, 1 - open * 0.4)));
+  if (open < 0.02) {                                       // closed: two panels and a brass knob
+    rect3(-0.45, 1.35, 0.45, 2.08, z, col(shade(HC.door, 0.85)));
+    rect3(-0.45, 0.25, 0.45, 1.12, z, col(shade(HC.door, 0.85)));
+    disc(0.47, 1.18, z, 0.07, col(HC.knob));
+  }
+  // chimney (the gable covers its foot), wall with the doorway cut out, gable, roof edges
+  rect3(2.0, H.wallH + 0.5, 2.7, H.roofH - 0.4, z, col(HC.chimney));
+  ctx.beginPath(); pathRect(-H.half, 0, H.half, H.wallH, z); pathRect(-dh, 0, dh, H.doorH, z);
+  ctx.fillStyle = col(HC.wall); ctx.fill("evenodd");
+  poly([[-H.half, H.wallH - 0.01, z], [H.half, H.wallH - 0.01, z], [0, H.roofH, z]], col(HC.wall));
+  for (const side of [-1, 1]) {
+    const ex = side * (H.half + 0.6);
+    poly([[ex, H.wallH - 0.3, z], [0, H.roofH, z], [0, H.roofH + 0.55, z], [ex, H.wallH + 0.25, z]], col(HC.roof));
+  }
+  rect3(-H.half, 0, -dh - 0.15, 0.35, z, col(HC.plinth));
+  rect3(dh + 0.15, 0, H.half, 0.35, z, col(HC.plinth));
+  // lit windows: frame, warm glass, cross bars; flower boxes downstairs
+  const win = (cx, y1, w, h, box) => {
+    rect3(cx - w / 2 - 0.12, y1 - 0.12, cx + w / 2 + 0.12, y1 + h + 0.12, z, col(HC.trim));
+    rect3(cx - w / 2, y1, cx + w / 2, y1 + h, z, glowing(HC.glass, z));
+    rect3(cx - 0.05, y1, cx + 0.05, y1 + h, z, col(HC.trim));
+    rect3(cx - w / 2, y1 + h * 0.55 - 0.05, cx + w / 2, y1 + h * 0.55 + 0.05, z, col(HC.trim));
+    if (box) {
+      for (let i = 0; i < 6; i++) disc(cx - w / 2 + (i + 0.5) * w / 6, y1 - 0.12, z, 0.14, col(HC.flowers[i % 3]));
+      rect3(cx - w / 2 - 0.15, y1 - 0.45, cx + w / 2 + 0.15, y1 - 0.12, z, col(HC.roof));
+    }
+  };
+  win(-2.8, 0.95, 1.5, 1.45, true); win(2.8, 0.95, 1.5, 1.45, true);
+  win(-2.8, 3.5, 1.3, 1.4, false); win(0, 3.5, 1.3, 1.4, false); win(2.8, 3.5, 1.3, 1.4, false);
+  disc(0, 7.25, z, 0.62, col(HC.trim)); disc(0, 7.25, z, 0.5, glowing(HC.glass, z));   // round attic window
+  // door frame, little canopy, porch lamp
+  rect3(-dh - 0.15, 0, -dh, H.doorH, z, col(HC.trim));
+  rect3(dh, 0, dh + 0.15, H.doorH, z, col(HC.trim));
+  rect3(-dh - 0.15, H.doorH, dh + 0.15, H.doorH + 0.15, z, col(HC.trim));
+  rect3(-1.1, 2.62, 1.1, 2.8, z, col(HC.roof));
+  rect3(dh + 0.35, 1.85, dh + 0.6, 2.2, z, glowing(PAL.lamp, z));
+  const lamp = project(dh + 0.475, 2.0, z), lr = 1.2 * lamp.s;
+  const lg = ctx.createRadialGradient(lamp.x, lamp.y, 0, lamp.x, lamp.y, lr);
+  lg.addColorStop(0, `rgba(255,226,160,${0.5 * (1 - fogAmount(z))})`); lg.addColorStop(1, "rgba(255,226,160,0)");
+  ctx.fillStyle = lg; ctx.fillRect(lamp.x - lr, lamp.y - lr, lr * 2, lr * 2);
+  // doormat on the road
+  poly([[-0.55, 0, z - 0.9], [0.55, 0, z - 0.9], [0.55, 0, z - 0.15], [-0.55, 0, z - 0.15]], col(HC.mat));
+  // door open: warm light spills out onto the road
+  if (open > 0.01) {
+    const p1 = project(-dh, 0, z), p2 = project(dh, 0, z), nz = Math.max(1, z - 5), q1 = project(-2, 0, nz), q2 = project(2, 0, nz);
+    const g = ctx.createLinearGradient(0, p1.y, 0, q1.y);
+    g.addColorStop(0, `rgba(255,214,150,${0.45 * open})`); g.addColorStop(1, "rgba(255,214,150,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(q2.x, q2.y); ctx.lineTo(q1.x, q1.y); ctx.closePath(); ctx.fill();
+  }
+}
+
 // Painter's algorithm: collect everything, draw farthest first so near things cover far things.
 function drawWorld() {
   const list = [];
-  const far = CFG.drawDistance;
+  const hz = houseZ(), far = Math.min(CFG.drawDistance, hz);   // the street ends at the house
 
   const seg = CFG.buildingSeg, first = Math.floor(game.dist / seg);
   for (let i = first; i <= first + Math.ceil(far / seg); i++) {
@@ -675,13 +835,14 @@ function drawWorld() {
       const id = i * 2 + (side > 0 ? 1 : 0), r = rand(id);
       const z0 = i * seg - game.dist, z1 = z0 + seg * (0.7 + rand(id + 9) * 0.25);
       if (z1 < 1 || z0 > far) continue;
-      list.push({ z: z1, draw: drawBuilding, id, side, z0, z1: Math.min(z1, far), h: 5 + r * 14, color: PAL.buildings[Math.floor(rand(id + 3) * PAL.buildings.length)] });
+      const zc = Math.min(z1, far);
+      list.push({ z: zc, draw: drawBuilding, id, side, z0, z1: zc, h: 5 + r * 14, color: PAL.buildings[Math.floor(rand(id + 3) * PAL.buildings.length)] });
     }
   }
   const pg = CFG.poleGap, pfirst = Math.floor(game.dist / pg);
   for (let i = pfirst; i <= pfirst + Math.ceil(far / pg); i++) {
     const z = i * pg - game.dist + pg * 0.5;
-    if (z < 1.2 || z > far) continue;
+    if (z < 1.2 || z > far - 1) continue;
     for (const side of [-1, 1]) list.push({ z, draw: drawPole, side });
   }
   for (const ped of Peds.list) {
@@ -694,7 +855,12 @@ function drawWorld() {
   for (const b of Bike.list) {
     if (b.z > 1.2 && b.z < far) list.push({ z: b.z, draw: drawBike, b });
   }
-  list.push({ z: CFG.playerZ, draw: drawRunner });
+  list.push({ z: runner.z, draw: drawRunner });
+  if (hz < CFG.drawDistance) {
+    const door = game.arrive ? game.arrive.door : 0;
+    list.push({ z: hz + HOUSE.hall, draw: drawHouseBack, hz, door });   // trees, and the hall through the door
+    list.push({ z: hz, draw: drawHouseFront, hz, door });               // the front: drawn over him once he's inside
+  }
   // the police car is between the camera and Hrishi, so it's drawn after (over) everything
   list.push({ z: 0.1, draw: () => Police.draw(ctx, project, SKY.light, CFG.playerZ) });
 
