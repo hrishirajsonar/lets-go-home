@@ -62,7 +62,8 @@ Coins: 10 x roll x medal multiplier (bronze 1, silver 1.5, gold 2), only for rea
 - One roll and one street per day, the same for everyone; play it as often as you like. Daily #1 is 2026-12-15; the day is the player's LOCAL date (like Wordle: everyone's new daily arrives at their own midnight).
 - The date is hashed (FNV-1a plus a final mix) into a roll (uniform 1-6) and, separately, a street seed. The run is the ordinary game started with that seed: the director and the hazard modules use seeded generators and place things by route distance, never by time, so the frame rate can't change the street.
 - Bump effects (which way a pedestrian or barrier is knocked, how cones scatter) use `Math.random`, not the street's generator: drawing from it during a bump changed every hazard after the first bump, so two players' streets drifted apart. `tools/daily-check.js` caught it and now guards it.
-- On the title a button offers the other mode ("Daily #N: same street for everyone" / "Free roll instead"; D and F on a keyboard); tapping anywhere else rolls in the current mode, which stays chosen for the next roll, so retrying the daily is one tap. `?daily` opens the title in daily mode (the link people will share); `?date=YYYY-MM-DD` plays any day.
+- On the title a button offers the other mode ("Daily #N: same street for everyone" / "Free roll instead"; D and F on a keyboard); tapping anywhere else rolls in the current mode, which stays chosen for the next roll, so retrying the daily is one tap. `?daily` opens the title in daily mode (the link people will share); `?date=YYYY-MM-DD` plays any day, as practice: only today's daily is saved, so an old day can't fill a gap in a streak.
+- Title status (M7.3), under the mode button in either mode: "Daily #12: not played yet", "Daily #12: 2 tries, not home yet" or, with the day's squares, "Daily #12 done: 1:58.3 · Gold". Under it, in gold, the streak: days in a row whose daily you got home in (`Daily.streak`). Until today's is done it counts up to yesterday and says "3-day streak: get home today to keep it", so the streak doesn't vanish in the morning; it's gone once a day passes without getting home. Counted from the saved day records, so there is nothing extra to keep in step.
 - A daily run doesn't touch the free-play bests and medals per roll: those are on a different street every time, so the two can't be compared.
 - Each level gets a mark during the run: clean, ridden (took the bike, no bump), bumped (and survived) or ended (the run stopped there); levels not reached stay "none". Worse news wins within a level.
 - The day's record (`lgh.daily.YYYY-MM-DD`): tries (every daily run started) and the best result: home beats not home, then faster, then further (`Daily.better`).
@@ -148,6 +149,9 @@ Things arrive in order, so each gets its moment: the tune has started as the doo
 | Prompts say "Tap" on touch screens, "Press Space" with a keyboard (`pointer: coarse`) | "Tap or press Space" reads as noise on a phone | One text for everyone |
 | Tab and home-screen icon drawn in code at startup | Keeps the no-image-files rule; the same drawing scales to 64 and 180 px | An icon file |
 | Deploy on GitHub Pages | Free, serves the repo as it is (no build step), every push updates the game | Netlify / Vercel (another account for the same result) |
+| Streak = days in a row at home, counted from the day records | Getting home is the daily's goal; counting from the records means no second number to fall out of step | A stored streak counter; counting days merely played |
+| Streak stays alive until today ends | Showing 0 in the morning before you've played would feel like a punishment | Streak broken at midnight until you play |
+| ?date= runs of other days aren't saved | Otherwise an old day could be replayed to fill a gap in the streak | Saving every date played |
 | Daily challenge as its own milestone (M7) | It's a feature, not polish; M6 gets the game onto phones sooner | Daily challenge inside M6 |
 | Sound module named `Sound` | `window.Audio` is the browser's own <audio> constructor; shadowing it breaks code that expects it | `Audio` |
 | Siren and all sound in M5 | Audio needs a first tap and a mute button; build that once with the homecoming tune | Siren in M4 |
@@ -212,10 +216,10 @@ Things arrive in order, so each gets its moment: the tune has started as the doo
   - [x] M6.2 Deploy: GitHub Pages from main (https://hrishirajsonar.github.io/lets-go-home/), play link in the README, phone test checklist (docs/phone-test.md)
   - [x] M6.3 Arriving home: the road ends at Hrishi's house; he walks to the door, it opens with warm light, then the home screen
   - [ ] M6.4 Fixes from the phone test
-- [ ] M7 Daily challenge: seed from the date (same roll and street for everyone), Wordle-style share line
+- [x] M7 Daily challenge: seed from the date (same roll and street for everyone), Wordle-style share line
   - [x] M7.1 Daily run: js/daily.js (date -> roll and seed), Daily #N button and D/F keys on the title, ?daily and ?date=, bump effects off the street generator; tools/daily-check.js
   - [x] M7.2 Result and share: per-level squares (clean / bumped / ridden / ended), today's best and tries, share button (share sheet or clipboard)
-  - [ ] M7.3 Title status and streak
+  - [x] M7.3 Title status and streak: today's daily (not played / tries / done with squares, time and medal) and the streak on the title; only today's daily is saved
 
 ## Working style
 Hrishi is the product owner and co-developer. Teach while building: explain architecture, trade-offs and implementation choices. Small milestones, each working before the next. Challenge weak or overcomplicated ideas. Meaningful Git commits; keep this file and the README updated.

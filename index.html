@@ -580,7 +580,11 @@ function loadDaily(key) {
   try { const r = JSON.parse(localStorage.getItem("lgh.daily." + key)); if (r && typeof r.tries === "number") return r; } catch {}
   return { tries: 0, best: null };
 }
-function saveDaily(key, rec) { try { localStorage.setItem("lgh.daily." + key, JSON.stringify(rec)); } catch {} }
+// Only today's daily is saved: a ?date= run of another day is practice, so it can't fill a gap in a streak.
+function saveDaily(key, rec) {
+  if (key !== Daily.dateKey()) return;
+  try { localStorage.setItem("lgh.daily." + key, JSON.stringify(rec)); } catch {}
+}
 function recordDaily(home) {
   const result = { home, time: +game.runTime.toFixed(2), medal: home ? game.medal : 0,
                    levels: home ? game.roll : Level.state().index, marks: [...game.marks] };
@@ -615,6 +619,15 @@ function copyOld(text) {
   return ok;
 }
 // The Share button with the day's squares in it, centred at y. Remembers where it is for taps.
+// The day's squares, one per level (the share text uses emoji; the canvas draws its own).
+const MARK_COLORS = { clean: "#4caf6a", bumped: "#f2c14e", ridden: "#4a90d9", ended: "#e05a4a", none: "#3a3d4a" };
+function drawMarks(x, y, marks, sq, gap) {
+  marks.forEach((m, i) => {
+    ctx.fillStyle = MARK_COLORS[m] || MARK_COLORS.none;
+    ctx.beginPath(); ctx.roundRect(x + i * (sq + gap), y, sq, sq, Math.min(3, sq / 4)); ctx.fill();
+  });
+  return marks.length * sq + (marks.length - 1) * gap;
+}
 function drawShareButton(y, alpha) {
   const best = game.dailyRec && game.dailyRec.best;
   if (!best) return 0;
@@ -625,11 +638,7 @@ function drawShareButton(y, alpha) {
   shareRect = { x, y, w, h };
   ctx.save(); ctx.globalAlpha = alpha;
   ctx.fillStyle = "#ffd166"; ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill();
-  const colors = { clean: "#4caf6a", bumped: "#f2c14e", ridden: "#4a90d9", ended: "#e05a4a", none: "#3a3d4a" };
-  best.marks.forEach((m, i) => {
-    ctx.fillStyle = colors[m] || colors.none;
-    ctx.beginPath(); ctx.roundRect(x + 18 + i * (sq + gap), y + (h - sq) / 2, sq, sq, 3); ctx.fill();
-  });
+  drawMarks(x + 18, y + (h - sq) / 2, best.marks, sq, gap);
   ctx.fillStyle = "#1d1c22"; ctx.textAlign = "left";
   ctx.fillText(label, x + 18 + sw + 14, y + h / 2 + fs * 0.36);
   if (game.toast) {
@@ -1083,7 +1092,44 @@ function drawTitle() {
       ctx.font = `400 ${Math.min(W * 0.032, 13)}px system-ui, sans-serif`; ctx.fillStyle = "rgba(255,255,255,0.6)";
       ctx.fillText(game.mode === "daily" ? "or press F" : "or press D", W / 2, b.y + b.h + 20);
     }
+    drawDailyStatus(b.y + b.h + (TOUCH ? 34 : 52));
   }
+}
+
+// TITLE STATUS (M7.3): today's daily and the streak, under the mode button, in either mode.
+//   "Daily #12: not played yet"          "Daily #12: 2 tries, not home yet"
+//   [squares] "Daily #12 done: 1:58.3 · Gold"
+//   "3-day streak"   or, before today is done, "3-day streak: get home today to keep it"
+function dailyStatus() {
+  const d = dailyNow(), rec = loadDaily(d.key), b = rec.best, head = `Daily #${d.n}`;
+  let text, marks = null;
+  if (b && b.home) { text = `${head} done: ${fmtTime(b.time)}  ·  ${MEDALS[b.medal].name}`; marks = b.marks; }
+  else if (rec.tries) text = `${head}: ${rec.tries} ${rec.tries === 1 ? "try" : "tries"}, not home yet`;
+  else text = `${head}: not played yet`;
+  const s = Daily.streak(loadDailyOrNull, d.key);
+  const streak = !s.alive ? "" : `${s.days}-day streak` + (s.today ? "" : ": get home today to keep it");
+  return { text, marks, streak };
+}
+const loadDailyOrNull = (key) => { const r = loadDaily(key); return r.tries ? r : null; };
+function drawDailyStatus(y) {
+  const st = dailyStatus(), fs = Math.min(W * 0.034, 14);
+  ctx.save();                                              // a soft shadow: these lines sit over the street and Hrishi
+  ctx.shadowColor = "rgba(0,0,0,0.85)"; ctx.shadowBlur = 6;
+  ctx.font = `500 ${fs}px system-ui, sans-serif`;
+  ctx.fillStyle = "rgba(255,255,255,0.8)";
+  if (st.marks) {                                          // squares, then the text, centred together
+    const sq = fs * 0.85, gap = 2, sw = st.marks.length * sq + (st.marks.length - 1) * gap;
+    const tw = ctx.measureText(st.text).width, x = W / 2 - (sw + 8 + tw) / 2;
+    drawMarks(x, y - sq * 0.85, st.marks, sq, gap);
+    ctx.fillStyle = "rgba(255,255,255,0.8)"; ctx.textAlign = "left";
+    ctx.fillText(st.text, x + sw + 8, y);
+    ctx.textAlign = "center";
+  } else ctx.fillText(st.text, W / 2, y);
+  if (st.streak) {
+    ctx.font = `700 ${fs}px system-ui, sans-serif`; ctx.fillStyle = "#ffd166";
+    ctx.fillText(st.streak, W / 2, y + fs * 1.6);
+  }
+  ctx.restore();
 }
 
 // HOME SCREEN (M5.3), in the order things arrive (seconds after reaching home):

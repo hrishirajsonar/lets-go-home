@@ -10,6 +10,8 @@
 //   valid(key)     is this a real date in that format?
 //   better(a, b)   is daily result a better than b? (home beats not home, then faster, then further)
 //   shareText(...) the result as a short spoiler-free text, Wordle-style (M7.2)
+//   shift(key, n)  the date n days later (or earlier, n < 0)
+//   streak(recordOf, key)  days in a row that ended at home (M7.3); see below
 // Nothing here reads game globals; Node loads it in tools/daily-check.js.
 // =====================================================================
 const Daily = (() => {
@@ -69,5 +71,19 @@ const Daily = (() => {
             ...(url ? [url] : [])].join("\n");
   }
 
-  return { today: () => forDate(dateKey()), forDate, dateKey, valid, number, LAUNCH, better, shareText, fmt };
+  // ---- streak (M7.3) ----
+  const shift = (key, n) => new Date((dayIndex(key) + n) * 86400000).toISOString().slice(0, 10);
+  // Days in a row whose daily you got home in, counting back from `key` (today). Today not yet
+  // made counts as "not over yet": the streak runs from yesterday, so it doesn't vanish in the
+  // morning before you've played. alive = false once yesterday was missed too.
+  // recordOf(key) gives that day's record ({ tries, best }) or null.
+  function streak(recordOf, key) {
+    const home = (k) => { const r = recordOf(k); return !!(r && r.best && r.best.home); };
+    const today = home(key);
+    let n = 0, k = today ? key : shift(key, -1);
+    while (n < 3660 && home(k)) { n++; k = shift(k, -1); }
+    return { days: n, today, alive: n > 0 };
+  }
+
+  return { today: () => forDate(dateKey()), forDate, dateKey, valid, number, LAUNCH, better, shareText, fmt, shift, streak };
 })();

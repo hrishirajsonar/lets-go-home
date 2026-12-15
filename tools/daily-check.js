@@ -9,6 +9,7 @@
 //    and when the player bumps into everything (bump effects must not change what comes later)
 // 5. DIFFERENT DAYS, DIFFERENT STREETS
 // 6. RESULTS AND SHARING: which result is better; the share text for every roll and outcome
+// 7. STREAK: days in a row at home, still alive before today's daily is played
 // Uses the same numbers as CFG in index.html.
 const fs = require('fs'), path = require('path');
 const load = (f, name) => eval(fs.readFileSync(path.join(__dirname, '..', f), 'utf8') + `;globalThis.${name}=${name};`);
@@ -144,6 +145,31 @@ for (let roll = 1; roll <= 6; roll++) for (const home of [true, false]) for (con
 check('share text: title, medal and time (or levels), tries, one square per level, link, no spoilers', !badText, badText);
 check('times: 59.96 s reads 1:00.0', Daily.fmt(59.96) === '1:00.0' && Daily.fmt(61.25) === '1:01.3' && Daily.fmt(0.04) === '0:00.0',
   [59.96, 61.25, 0.04].map(Daily.fmt).join(' '));
+// ---- 7. streak (M7.3) ----
+// A fake browser storage: which days got home, which were played but not home.
+const days_ = (homes, misses = []) => {
+  const recs = {};
+  for (const k of homes) recs[k] = { tries: 1, best: { home: true } };
+  for (const k of misses) recs[k] = { tries: 2, best: { home: false, levels: 1 } };
+  return (k) => recs[k] || null;
+};
+const S = (rec, key) => Daily.streak(rec, key);
+const cases = [
+  ['nothing played', S(days_([]), '2027-01-10'), { days: 0, today: false, alive: false }],
+  ['home today only', S(days_(['2027-01-10']), '2027-01-10'), { days: 1, today: true, alive: true }],
+  ['three days in a row up to today', S(days_(['2027-01-08', '2027-01-09', '2027-01-10']), '2027-01-10'), { days: 3, today: true, alive: true }],
+  ['not played yet today: the streak from yesterday is still alive', S(days_(['2027-01-08', '2027-01-09']), '2027-01-10'), { days: 2, today: false, alive: true }],
+  ['played today but not home yet: still alive from yesterday', S(days_(['2027-01-09'], ['2027-01-10']), '2027-01-10'), { days: 1, today: false, alive: true }],
+  ['missed yesterday: streak over', S(days_(['2027-01-07', '2027-01-08']), '2027-01-10'), { days: 0, today: false, alive: false }],
+  ['a gap breaks it: only the days after the gap count', S(days_(['2027-01-05', '2027-01-07', '2027-01-08', '2027-01-09', '2027-01-10']), '2027-01-10'), { days: 4, today: true, alive: true }],
+  ['a day played but not home breaks it', S(days_(['2027-01-08', '2027-01-10'], ['2027-01-09']), '2027-01-10'), { days: 1, today: true, alive: true }],
+  ['across a year end and a leap day', S(days_(['2027-12-30', '2027-12-31', '2028-01-01']), '2028-01-01').days === 3 && S(days_(['2028-02-28', '2028-02-29', '2028-03-01']), '2028-03-01').days === 3, true],
+];
+let streakBad = '';
+for (const [name, got, want] of cases) if (JSON.stringify(got) !== JSON.stringify(want) && !streakBad) streakBad = `${name}: got ${JSON.stringify(got)}`;
+const longRec = days_(Array.from({ length: 400 }, (_, i) => Daily.shift('2027-06-01', -i)));
+check('streak: counts back from today (or yesterday before you play), breaks on a gap or a day without home', !streakBad && S(longRec, '2027-06-01').days === 400, streakBad || `${cases.length} cases, and a 400-day streak`);
+
 console.log('\n' + Daily.shareText({ n: 12, roll: 4, best: R(true, 118.33, 4, ['clean', 'bumped', 'ridden', 'clean'], 3), tries: 3, par: 121.94, url: URL_ }).replace(/^/gm, '     '));
 
 process.exit(failed ? 1 : 0);
