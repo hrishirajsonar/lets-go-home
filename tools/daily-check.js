@@ -8,6 +8,7 @@
 //    position, looks, sidestep) is identical at 30, 60 and 144 fps, with a jittery frame rate,
 //    and when the player bumps into everything (bump effects must not change what comes later)
 // 5. DIFFERENT DAYS, DIFFERENT STREETS
+// 6. RESULTS AND SHARING: which result is better; the share text for every roll and outcome
 // Uses the same numbers as CFG in index.html.
 const fs = require('fs'), path = require('path');
 const load = (f, name) => eval(fs.readFileSync(path.join(__dirname, '..', f), 'utf8') + `;globalThis.${name}=${name};`);
@@ -112,5 +113,37 @@ for (let k = 1; k < tested.length; k++) {
   if (a === b) alike++;
 }
 check('neighbouring days get different streets', alike === 0);
+
+// ---- 6. results and the share text (M7.2) ----
+const R = (home, time, levels, marks, medal = 2) => ({ home, time, levels, marks, medal: home ? medal : 0 });
+const homeFast = R(true, 100, 3, ['clean', 'clean', 'clean']), homeSlow = R(true, 110, 3, ['clean', 'bumped', 'clean'], 1);
+const far = R(false, 50, 2, ['clean', 'bumped', 'ended']), near = R(false, 80, 0, ['ended', 'none', 'none']);
+check('better: home beats not home, faster beats slower, further beats nearer, anything beats nothing',
+  Daily.better(homeSlow, far) && !Daily.better(far, homeSlow) && Daily.better(homeFast, homeSlow) && !Daily.better(homeSlow, homeFast)
+  && Daily.better(far, near) && !Daily.better(near, far) && Daily.better(near, null) && !Daily.better(homeFast, homeFast));
+const URL_ = 'https://hrishirajsonar.github.io/lets-go-home/?daily';
+let badText = '';
+for (let roll = 1; roll <= 6; roll++) for (const home of [true, false]) for (const medal of [1, 2, 3]) for (const tries of [1, 2, 17]) {
+  const marks = Array.from({ length: roll }, (_, i) => home ? ['clean', 'bumped', 'ridden'][i % 3] : i < roll - 1 ? 'clean' : 'ended');
+  const best = R(home, 60 + roll * 25.37, home ? roll : roll - 1, marks, medal);
+  const text = Daily.shareText({ n: 12, roll, best, tries, par: roll * 30.2, url: URL_ }), lines = text.split('\n');
+  const squares = [...lines[2]];                    // one character per emoji (code points)
+  const problems = [
+    lines.length !== 4 && 'four lines',
+    lines[0] !== `Let's Go Home #12 \u00b7 \u{1F3B2}${roll}` && 'title line',
+    !lines[1].endsWith(tries === 1 ? '1 try' : `${tries} tries`) && 'tries',
+    home && !lines[1].startsWith(['', '\u{1F949}', '\u{1F948}', '\u{1F947}'][medal] + ' ') && 'medal',
+    home && !lines[1].includes(Daily.fmt(best.time)) && 'time',
+    !home && !lines[1].includes(`${roll - 1} of ${roll} level`) && 'levels',
+    squares.length !== roll && 'one square per level',
+    lines[3] !== URL_ && 'link',
+    /lane|left|right|middle|\d+ ?m\b/i.test(text) && 'gives away the street',
+  ].filter(Boolean);
+  if (problems.length && !badText) badText = `roll ${roll} home ${home} medal ${medal} tries ${tries}: ${problems.join(', ')}\n${text}`;
+}
+check('share text: title, medal and time (or levels), tries, one square per level, link, no spoilers', !badText, badText);
+check('times: 59.96 s reads 1:00.0', Daily.fmt(59.96) === '1:00.0' && Daily.fmt(61.25) === '1:01.3' && Daily.fmt(0.04) === '0:00.0',
+  [59.96, 61.25, 0.04].map(Daily.fmt).join(' '));
+console.log('\n' + Daily.shareText({ n: 12, roll: 4, best: R(true, 118.33, 4, ['clean', 'bumped', 'ridden', 'clean'], 3), tries: 3, par: 121.94, url: URL_ }).replace(/^/gm, '     '));
 
 process.exit(failed ? 1 : 0);

@@ -8,6 +8,8 @@
 //   forDate(key)   the same for any "YYYY-MM-DD" (dev: index.html?date=2026-12-20)
 //   dateKey(date)  "YYYY-MM-DD" for a Date, in local time
 //   valid(key)     is this a real date in that format?
+//   better(a, b)   is daily result a better than b? (home beats not home, then faster, then further)
+//   shareText(...) the result as a short spoiler-free text, Wordle-style (M7.2)
 // Nothing here reads game globals; Node loads it in tools/daily-check.js.
 // =====================================================================
 const Daily = (() => {
@@ -42,5 +44,30 @@ const Daily = (() => {
   // Roll and street from different hashes, so the roll doesn't tell you anything about the street.
   const forDate = (key) => ({ key, n: number(key), roll: 1 + (hash("roll:" + key) % 6), seed: hash("street:" + key) | 0 });
 
-  return { today: () => forDate(dateKey()), forDate, dateKey, valid, number, LAUNCH };
+  // ---- results and sharing (M7.2) ----
+  // A result: { home, time, medal (1-3, home only), levels (cleared), marks }. marks has one entry
+  // per level: "clean", "bumped" (and survived), "ridden" (bike, no bump), "ended" (the run
+  // stopped here) or "none" (not reached).
+  const better = (a, b) => !b || (a.home !== b.home ? a.home : a.home ? a.time < b.time : a.levels > b.levels);
+
+  const SQUARE = { clean: "\u{1F7E9}", bumped: "\u{1F7E8}", ridden: "\u{1F6B2}", ended: "\u{1F7E5}", none: "\u2B1B" };
+  const MEDAL = ["", "\u{1F949}", "\u{1F948}", "\u{1F947}"];        // bronze, silver, gold
+  // m:ss.s, rounded first so 59.96 s reads 1:00.0, not 0:60.0
+  const fmt = (t) => { const d = Math.round(t * 10), m = Math.floor(d / 600), s = (d - m * 600) / 10; return `${m}:${s < 10 ? "0" : ""}${s.toFixed(1)}`; };
+
+  // Let's Go Home #12 · 🎲4
+  // 🥈 2:01.9 · par 2:01.9 · 3 tries
+  // 🟩🟨🚲🟩
+  // https://.../?daily
+  // Nothing about lanes or where things are: the squares only say how each level went.
+  function shareText({ n, roll, best, tries, par, url }) {
+    const head = best.home ? `${MEDAL[best.medal]} ${fmt(best.time)} \u00b7 par ${fmt(par)}`
+                           : `\u{1F3E0} not yet \u00b7 ${best.levels} of ${roll} level${roll > 1 ? "s" : ""}`;
+    return [`Let's Go Home #${n} \u00b7 \u{1F3B2}${roll}`,
+            `${head} \u00b7 ${tries} ${tries === 1 ? "try" : "tries"}`,
+            best.marks.map((m) => SQUARE[m] || SQUARE.none).join(""),
+            ...(url ? [url] : [])].join("\n");
+  }
+
+  return { today: () => forDate(dateKey()), forDate, dateKey, valid, number, LAUNCH, better, shareText, fmt };
 })();

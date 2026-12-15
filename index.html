@@ -143,7 +143,7 @@ const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0
                danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt", medal: 0, newMedal: false, stung: false, tuned: false,
                coins: 0, coinTotal: 0, coinShown: 0, lastTick: 0, quote: "",
                paused: false, houseAt: Infinity, arrive: null,
-               mode: "free", daily: null,   // "free" (random roll and street) or "daily"; daily = { key, n, roll, seed }
+               mode: "free", daily: null, marks: [], dailyRec: null, dailyNewBest: false, toast: null,   // "free" (random roll and street) or "daily"; daily = { key, n, roll, seed }
                diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
                level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false, tod: 0,
                ride: 0, bikeUsed: false };          // ride = metres of bike ride left
@@ -278,8 +278,14 @@ function toTitle() {
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
 function newRun(roll, seed = (Math.random() * 1e9) | 0) {
   Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt", stung: false, tuned: false, coins: 0, coinShown: 0, paused: false,
-                        level: -1, banner: 0, roll, runTime: 0, isDaily: game.mode === "daily", best: null, newBest: false, ride: 0, bikeUsed: false });
+                        level: -1, banner: 0, roll, runTime: 0, isDaily: game.mode === "daily",
+                        marks: Array(roll).fill("none"), dailyNewBest: false, toast: null, best: null, newBest: false, ride: 0, bikeUsed: false });
   game.runs++;
+  if (game.isDaily) {                                       // every daily run started is a try
+    game.dailyRec = loadDaily(game.daily.key);
+    game.dailyRec.tries++;
+    saveDaily(game.daily.key, game.dailyRec);
+  }
   runner.lane = 0; runner.x = 0; runner.z = CFG.playerZ;
   // the house: houseGap past the end of the route (the route starts where the road is now)
   game.houseAt = game.dist + CFG.levelSeconds * CFG.baseSpeed * roll + CFG.houseGap;
@@ -317,12 +323,12 @@ canvas.addEventListener("touchend", (e) => {
   Sound.unlock();
   const t = e.changedTouches[0], dx = t.clientX - touch0.x, dy = t.clientY - touch0.y;
   if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) moveLane(Math.sign(dx));
-  else if (!onMuteButton(t.clientX, t.clientY) && !onModeButton(t.clientX, t.clientY)) start();
+  else if (!onMuteButton(t.clientX, t.clientY) && !onModeButton(t.clientX, t.clientY) && !onShareButton(t.clientX, t.clientY)) start();
   touch0 = null;
 }, { passive: false });
 canvas.addEventListener("mousedown", (e) => {
   Sound.unlock();
-  if (!onMuteButton(e.clientX, e.clientY) && !onModeButton(e.clientX, e.clientY)) start();
+  if (!onMuteButton(e.clientX, e.clientY) && !onModeButton(e.clientX, e.clientY) && !onShareButton(e.clientX, e.clientY)) start();
 });
 // PAUSE: a run pauses when the page is hidden (another app, another tab, the phone locked):
 // the world stops, sound stops, and it waits for a tap. Other screens just go quiet while
@@ -413,6 +419,7 @@ function update(dt) {
   runner.x += (targetX - runner.x) * Math.min(1, dt * CFG.laneLerp);
   Hrishi.update(dt, heroSpeed(), targetX - runner.x, hurtAmount(), game.state === "run" && game.ride > 0);
   game.flash = Math.max(0, game.flash - dt);
+  if (game.toast && (game.toast.t -= dt) <= 0) game.toast = null;
   Police.update(dt, game.danger > 0 && game.dangerKind === "police", runner.x);
   if (game.state === "run") {
     // the director hands out the hazard rows that are now spawnZ ahead
@@ -423,13 +430,13 @@ function update(dt) {
     }
     const lv = Level.state();
     if (lv.home) finishRun();
-    else if (lv.index !== game.level) { game.level = lv.index; game.banner = CFG.bannerTime; Sound.chime(); }
+    else if (lv.index !== game.level) { game.level = lv.index; game.banner = CFG.bannerTime; Sound.chime(); mark("clean"); }
     Peds.update(dt, game.speed);
     Barriers.update(dt, game.speed);
     Bike.update(dt, game.speed);
     // run into a parked bike: grab it (not while already riding: the director never puts two that close)
     if (game.ride <= 0 && Bike.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth)) {
-      game.ride = CFG.rideLength; game.bikeUsed = true; game.hintTimer = 0;
+      game.ride = CFG.rideLength; game.bikeUsed = true; game.hintTimer = 0; mark("ridden");
       Sound.bell();
     }
     // collide against where Hrishi actually is (runner.x), not the lane he's heading for
@@ -559,6 +566,88 @@ function startTune() {
   stopTune = Sound.play(Tune.compose({ roll: game.roll, time: game.runTime, medal: game.medal, bike: game.bikeUsed }).notes);
 }
 
+// HOW EACH LEVEL WENT (M7.2), for the daily's squares: "none" until reached, then "clean";
+// the bike makes it "ridden", a bump "bumped", the run ending there "ended". Worse news wins.
+const MARK_RANK = { none: 0, clean: 1, ridden: 2, bumped: 3, ended: 4 };
+function mark(m) {
+  const i = Math.max(0, Level.state().index);
+  if (MARK_RANK[m] > MARK_RANK[game.marks[i]]) game.marks[i] = m;
+}
+
+// THE DAILY'S RECORD, per date (lgh.daily.YYYY-MM-DD): how many tries, and the best result
+// (home beats not home, then faster, then further; see Daily.better).
+function loadDaily(key) {
+  try { const r = JSON.parse(localStorage.getItem("lgh.daily." + key)); if (r && typeof r.tries === "number") return r; } catch {}
+  return { tries: 0, best: null };
+}
+function saveDaily(key, rec) { try { localStorage.setItem("lgh.daily." + key, JSON.stringify(rec)); } catch {} }
+function recordDaily(home) {
+  const result = { home, time: +game.runTime.toFixed(2), medal: home ? game.medal : 0,
+                   levels: home ? game.roll : Level.state().index, marks: [...game.marks] };
+  game.dailyNewBest = Daily.better(result, game.dailyRec.best);
+  if (game.dailyNewBest) game.dailyRec.best = result;
+  saveDaily(game.daily.key, game.dailyRec);
+}
+
+// SHARE (M7.2): the day's best as Wordle-style text. A phone opens its share sheet; a computer
+// copies the text to the clipboard. Both need the tap itself, so this runs inside the input handler.
+let shareRect = null;                                      // where the Share button was drawn this frame
+function onShareButton(x, y) {
+  const b = shareRect, pad = 6;
+  if (!b || x < b.x - pad || x > b.x + b.w + pad || y < b.y - pad || y > b.y + b.h + pad) return false;
+  const text = Daily.shareText({ n: game.daily.n, roll: game.roll, best: game.dailyRec.best, tries: game.dailyRec.tries,
+                                 par: parTime(game.roll), url: location.origin + location.pathname + "?daily" });
+  const toast = (t) => { game.toast = { text: t, t: 2.2 }; };
+  if (TOUCH && navigator.share) navigator.share({ text }).catch(() => {});
+  else if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast("Copied: paste it anywhere"), () => toast(copyOld(text) ? "Copied: paste it anywhere" : "Couldn't copy"));
+  else toast(copyOld(text) ? "Copied: paste it anywhere" : "Couldn't copy");
+  return true;
+}
+// The older way to copy, for browsers that refuse the clipboard API: select the text in a hidden
+// text box and ask the page to copy the selection.
+function copyOld(text) {
+  const box = document.createElement("textarea");
+  box.value = text; box.setAttribute("readonly", ""); box.style.cssText = "position:fixed;left:-9999px;top:0";
+  document.body.appendChild(box); box.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  box.remove();
+  return ok;
+}
+// The Share button with the day's squares in it, centred at y. Remembers where it is for taps.
+function drawShareButton(y, alpha) {
+  const best = game.dailyRec && game.dailyRec.best;
+  if (!best) return 0;
+  const fs = Math.min(W * 0.042, 18), sq = fs * 0.9, gap = 3, n = best.marks.length;
+  ctx.font = `700 ${fs}px system-ui, sans-serif`;
+  const label = "Share", tw = ctx.measureText(label).width, sw = n * sq + (n - 1) * gap;
+  const w = tw + sw + 50, h = fs + 22, x = W / 2 - w / 2;
+  shareRect = { x, y, w, h };
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.fillStyle = "#ffd166"; ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill();
+  const colors = { clean: "#4caf6a", bumped: "#f2c14e", ridden: "#4a90d9", ended: "#e05a4a", none: "#3a3d4a" };
+  best.marks.forEach((m, i) => {
+    ctx.fillStyle = colors[m] || colors.none;
+    ctx.beginPath(); ctx.roundRect(x + 18 + i * (sq + gap), y + (h - sq) / 2, sq, sq, 3); ctx.fill();
+  });
+  ctx.fillStyle = "#1d1c22"; ctx.textAlign = "left";
+  ctx.fillText(label, x + 18 + sw + 14, y + h / 2 + fs * 0.36);
+  if (game.toast) {
+    ctx.textAlign = "center"; ctx.font = `500 ${Math.min(W * 0.034, 14)}px system-ui, sans-serif`;
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(1, game.toast.t)})`;
+    ctx.fillText(game.toast.text, W / 2, y + h + 18);
+  }
+  ctx.restore();
+  return h + (game.toast ? 26 : 14);
+}
+// "Daily #12 · try 3 · today's best 1:58.3" for the end screens
+function dailyLine() {
+  const r = game.dailyRec, b = r.best, head = `Daily #${game.daily.n}  ·  try ${r.tries}`;
+  if (!b) return head;
+  if (game.dailyNewBest) return head + (b.home ? "  ·  new best today!" : "  ·  furthest today");
+  return head + "  ·  today's best " + (b.home ? fmtTime(b.time) : `${b.levels} of ${game.roll} levels`);
+}
+
 function finishRun() {
   startArrive();                                          // walk in first; the home screen comes after
   game.endT = 0; game.danger = 0;
@@ -572,6 +661,7 @@ function finishRun() {
     game.newMedal = game.medal > prevMedal;
     if (game.newMedal) saveMedal(game.roll, game.medal);
   }
+  if (game.isDaily) recordDaily(true);
   game.coins = coinsFor(game.roll, game.medal);
   game.coinTotal = loadCoins() + game.coins;
   saveCoins(game.coinTotal);
@@ -580,10 +670,7 @@ function finishRun() {
 }
 
 // 94.37 -> "1:34.4"
-function fmtTime(t) {
-  const m = Math.floor(t / 60), s = t - m * 60;
-  return `${m}:${s < 10 ? "0" : ""}${s.toFixed(1)}`;
-}
+const fmtTime = (t) => Daily.fmt(t);                       // m:ss.s (one formatter for screens and share text)
 
 // What a bump does (DESIGN.md: damage rule). A second bump while the danger timer runs ends
 // the run. Otherwise: on foot he stumbles and limps for injuredTime seconds; on the bike he
@@ -592,6 +679,7 @@ function fmtTime(t) {
 // bike while hurt (he rides, but the timer still runs).
 function onHit() {
   game.hits++;
+  mark(game.danger > 0 ? "ended" : "bumped");
   game.flash = CFG.hitFlash;
   const onBike = game.ride > 0;
   Sound.bump(onBike);
@@ -601,6 +689,7 @@ function onHit() {
     game.overKind = game.dangerKind;                       // "hurt" -> didn't make it, "police" -> caught
     game.danger = 0;                                       // bars and blinking stop
     if (game.overKind === "police") Police.caught();
+    if (game.isDaily) recordDaily(false);
   } else if (onBike) {
     game.dangerKind = "police"; game.danger = game.dangerLen = CFG.chaseTime;
     Police.chase(runner.x);
@@ -906,6 +995,7 @@ function drawWorld() {
 
 function drawUI() {
   ctx.textAlign = "center";
+  shareRect = null;                                        // drawn again below if this screen has one
   if (game.state === "title") {
     drawTitle();
   } else if (game.hintTimer > 0 && game.danger <= 0 && game.ride <= 0) {   // the bars take priority
@@ -917,8 +1007,9 @@ function drawUI() {
   if (game.state === "run" && game.banner > 0) drawBanner();
   if (game.state === "run" && game.ride > 0) drawRideBar();
   if (game.state === "run" && game.danger > 0) drawDangerBar();
-  if (game.state === "over" && game.overKind === "police") drawEndScreen("Caught", ["The police caught up with Hrishi.", progressText()], "roll again");
-  else if (game.state === "over") drawEndScreen("You didn't make it home", ["Two bumps in a row. Hrishi needs a moment.", progressText()], "roll again");
+  const daily = game.state === "over" && game.isDaily ? [dailyLine()] : [];
+  if (game.state === "over" && game.overKind === "police") drawEndScreen("Caught", ["The police caught up with Hrishi.", progressText(), ...daily], game.isDaily ? "try again" : "roll again");
+  else if (game.state === "over") drawEndScreen("You didn't make it home", ["Two bumps in a row. Hrishi needs a moment.", progressText(), ...daily], game.isDaily ? "try again" : "roll again");
   if (game.state === "home") drawHomeScreen();
   if (game.paused) {
     ctx.fillStyle = "rgba(10,10,20,0.55)"; ctx.fillRect(0, 0, W, H);
@@ -1034,11 +1125,13 @@ function drawHomeScreen() {
   ctx.fillStyle = `rgba(255,255,255,${0.8 * a})`;
   const lines = homeLines(), lh = small * 1.55, y0 = H * 0.56;
   lines.forEach((line, i) => ctx.fillText(line, W / 2, y0 + i * lh));
+  let extra = 0;
+  if (game.isDaily && game.endT > HOME.quoteAt) extra = drawShareButton(y0 + lines.length * lh - 4, clamp((game.endT - HOME.quoteAt) / 0.4, 0, 1));
   if (game.endT > CFG.endInputDelay) {
     const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
     ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
     ctx.fillStyle = `rgba(255,255,255,${pulse * a})`;
-    ctx.fillText(promptText("roll again"), W / 2, y0 + lines.length * lh + 22);
+    ctx.fillText(promptText(game.isDaily ? "play again" : "roll again"), W / 2, y0 + lines.length * lh + 22 + extra);
   }
 }
 
@@ -1075,7 +1168,7 @@ function homeLines() {
   return [
     `${m.name} medal: ${m.how}` + (game.newMedal ? "  ·  new best medal!" : ""),
     `${game.roll} level${game.roll > 1 ? "s" : ""} in ${fmtTime(t)}  ·  ${vsPar}`,
-    game.isDaily ? `Daily #${game.daily.n}  ·  ${game.daily.key}`
+    game.isDaily ? dailyLine()
       : game.newBest ? "New best for a roll of " + game.roll + "!" : `Best for a roll of ${game.roll}: ${fmtTime(game.best)}`,
     bumps + (m.next ? `  ·  ${m.next}` : ""),
   ];
@@ -1119,11 +1212,13 @@ function drawEndScreen(title, lines, again) {
   ctx.font = `400 ${Math.min(W * 0.04, 18)}px system-ui, sans-serif`;
   ctx.fillStyle = `rgba(255,255,255,${0.85 * a})`;
   lines.forEach((line, i) => ctx.fillText(line, W / 2, H * 0.45 + i * Math.min(W * 0.055, 26)));
+  let y = H * 0.45 + lines.length * Math.min(W * 0.055, 26);
+  if (game.isDaily) y += drawShareButton(y - 6, a);
   if (game.endT > CFG.endInputDelay) {
     const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
     ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
     ctx.fillStyle = `rgba(255,255,255,${pulse * a})`;
-    ctx.fillText(promptText(again), W / 2, H * 0.45 + lines.length * Math.min(W * 0.055, 26) + 24);
+    ctx.fillText(promptText(again), W / 2, y + 24);
   }
 }
 

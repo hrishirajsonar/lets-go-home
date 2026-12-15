@@ -36,7 +36,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `js/daily.js`: the daily challenge's numbers: the local date is hashed into a roll and a street seed; `Daily.today()`, `Daily.forDate("2026-12-20")` give `{ key, n, roll, seed }` (#1 = 2026-12-15). The run itself is the ordinary game started with that seed.
 
-`tools/daily-check.js`: `node tools/daily-check.js` checks the dates (numbering, summer time, leap years), fair rolls, and that a daily's street is identical at any frame rate and whether or not you bump into things.
+`tools/daily-check.js`: `node tools/daily-check.js` checks the dates (numbering, summer time, leap years), fair rolls, that a daily's street is identical at any frame rate and whether or not you bump into things, and the share text (`Daily.shareText`, `Daily.better`) for every roll and outcome.
 
 `js/quotes.js`: our own homecoming lines (edit freely, about 70 characters at most); `Quotes.pick(recent)` skips the last few shown.
 
@@ -95,5 +95,5 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [ ] M6.4 Fixes from the phone test
 - [ ] M7 Daily challenge
   - [x] M7.1 Daily run: date -> roll and street, Daily #N button on the title, `?daily`, `?date=`
-  - [ ] M7.2 Result and share: per-level squares, today's best and tries, share button
+  - [x] M7.2 Result and share: per-level squares, today's best and tries, share button (share sheet on phones, clipboard on computers)
   - [ ] M7.3 Title status and streak

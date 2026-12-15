@@ -63,7 +63,18 @@ Coins: 10 x roll x medal multiplier (bronze 1, silver 1.5, gold 2), only for rea
 - The date is hashed (FNV-1a plus a final mix) into a roll (uniform 1-6) and, separately, a street seed. The run is the ordinary game started with that seed: the director and the hazard modules use seeded generators and place things by route distance, never by time, so the frame rate can't change the street.
 - Bump effects (which way a pedestrian or barrier is knocked, how cones scatter) use `Math.random`, not the street's generator: drawing from it during a bump changed every hazard after the first bump, so two players' streets drifted apart. `tools/daily-check.js` caught it and now guards it.
 - On the title a button offers the other mode ("Daily #N: same street for everyone" / "Free roll instead"; D and F on a keyboard); tapping anywhere else rolls in the current mode, which stays chosen for the next roll, so retrying the daily is one tap. `?daily` opens the title in daily mode (the link people will share); `?date=YYYY-MM-DD` plays any day.
-- A daily run doesn't touch the free-play bests and medals per roll: those are on a different street every time, so the two can't be compared. The daily keeps its own record (M7.2).
+- A daily run doesn't touch the free-play bests and medals per roll: those are on a different street every time, so the two can't be compared.
+- Each level gets a mark during the run: clean, ridden (took the bike, no bump), bumped (and survived) or ended (the run stopped there); levels not reached stay "none". Worse news wins within a level.
+- The day's record (`lgh.daily.YYYY-MM-DD`): tries (every daily run started) and the best result: home beats not home, then faster, then further (`Daily.better`).
+- The daily's end screens add "Daily #N · try 3 · today's best 1:58.3" and a Share button holding the day's squares. Share sends the day's BEST, not the last run:
+
+  ```
+  Let's Go Home #12 · 🎲4
+  🥇 1:58.3 · par 2:01.9 · 3 tries
+  🟩🟨🚲🟩
+  https://hrishirajsonar.github.io/lets-go-home/?daily
+  ```
+  🟩 clean, 🟨 bumped, 🚲 ridden, 🟥 ended, ⬛ not reached; a day without reaching home reads "🏠 not yet · 2 of 4 levels". Nothing about lanes or positions. On a phone it opens the share sheet; on a computer it copies to the clipboard (with the older select-and-copy as a fallback where the clipboard API is refused).
 
 ## Home screen (M5.3)
 Things arrive in order, so each gets its moment: the tune has started as the door opened (M6.3); the screen fades in (0.7 s), the medal pops (1.0 s), coins count up with a tick (1.4-2.3 s, at most one tick per 45 ms), the quote fades in (2.4 s). Under them: the medal line, time against par, best for the roll, bumps and the next medal to aim for. The coin total shows top left on the title screen. Quotes come from `js/quotes.js` (our own lines), never one of the last 5 shown.
@@ -129,6 +140,9 @@ Things arrive in order, so each gets its moment: the tune has started as the doo
 | Unlimited daily tries; the share will show the best and how many tries | Two bumps end a run, so one try is harsh; showing the tries keeps it honest | One try per day (Wordle) |
 | Roll and street seed from separate hashes of the date | Knowing the roll says nothing about the street | One hash for both |
 | Bump effects use Math.random, not the street's generator | Effects drawn from the street's generator shifted every later hazard, so streets differed after a bump | One generator for everything |
+| Share the day's best, not the last run | The share is a day's result; a worse retry shouldn't replace a good one | Sharing the run just finished |
+| Share sheet on phones, clipboard on computers | Phones share straight into chat apps; on a computer the share dialog is clumsy and pasting is what people do | Clipboard everywhere |
+| Squares drawn in the canvas, emoji only in the text | Emoji look different on every system; the drawn squares match the game | Emoji drawn on the canvas |
 | Daily records kept apart from free-play bests per roll | A free-play best is on a different street each time | Mixing them |
 | Pause a run when the page is hidden; resume only on a tap | Coming back straight into a moving street means a bump before you've looked; sound keeps playing in the background otherwise | Keep running (the browser throttles it anyway); auto-resume on return |
 | Prompts say "Tap" on touch screens, "Press Space" with a keyboard (`pointer: coarse`) | "Tap or press Space" reads as noise on a phone | One text for everyone |
@@ -200,7 +214,7 @@ Things arrive in order, so each gets its moment: the tune has started as the doo
   - [ ] M6.4 Fixes from the phone test
 - [ ] M7 Daily challenge: seed from the date (same roll and street for everyone), Wordle-style share line
   - [x] M7.1 Daily run: js/daily.js (date -> roll and seed), Daily #N button and D/F keys on the title, ?daily and ?date=, bump effects off the street generator; tools/daily-check.js
-  - [ ] M7.2 Result and share: per-level squares (clean / bumped / ridden / ended), today's best and tries, share button (share sheet or clipboard)
+  - [x] M7.2 Result and share: per-level squares (clean / bumped / ridden / ended), today's best and tries, share button (share sheet or clipboard)
   - [ ] M7.3 Title status and streak
 
 ## Working style
