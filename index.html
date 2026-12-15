@@ -44,9 +44,13 @@ const CFG = {
   firstRowAt: 60,      // metres before the first row of a run
   levelStartClear: 25, // clear road at the start of each later level (banner time)
   levelEndClear: 20,   // clear road at the end of each level
-  rowGapMin: 18, rowGapMax: 25,   // metres between rows
-  twoLaneChance: 0.45, // chance a row blocks two lanes (never three)
-  topSpeedMul: 1.25,   // rows must be dodgeable at this times baseSpeed (the M3.4 speed cap)
+  // difficulty (M3.4): [level 1, level 6], straight line in between
+  speedStep: 0.05,     // road speed +5% per level...
+  speedCap: 1.25,      // ...up to 1.25 times baseSpeed (reached at level 6)
+  rowGap: [[18, 25], [13, 18]],   // metres between rows: [min, max] at level 1, at level 6
+  twoLaneChance: [0.45, 0.7],     // chance a row blocks two lanes (never three)
+  sidestepFrom: 3,     // first level where pedestrians may sidestep (sidewalk levels only)
+  sidestepChance: [0.4, 0.7],     // share of 1-person rows that sidestep
   reactTime: 0.45,     // seconds a player needs to notice a row
   laneTime: 0.3,       // seconds per lane crossed (swipe + slide)
   bannerTime: 2.5,     // seconds the "Level 2 / 5" banner shows
@@ -185,8 +189,10 @@ function newRun(roll) {
   Level.start({
     roll, seed, levelLength: CFG.levelSeconds * CFG.baseSpeed, types: CFG.levelTypes,
     firstRowAt: CFG.firstRowAt, startClear: CFG.levelStartClear, endClear: CFG.levelEndClear,
-    spawnZ: CFG.drawDistance, gapMin: CFG.rowGapMin, gapMax: CFG.rowGapMax, twoLaneChance: CFG.twoLaneChance,
-    topSpeed: CFG.baseSpeed * CFG.topSpeedMul, reactTime: CFG.reactTime, laneTime: CFG.laneTime,
+    spawnZ: CFG.drawDistance, baseSpeed: CFG.baseSpeed, speedMul,
+    gapMin: [CFG.rowGap[0][0], CFG.rowGap[1][0]], gapMax: [CFG.rowGap[0][1], CFG.rowGap[1][1]],
+    twoLaneChance: CFG.twoLaneChance, sidestepFrom: CFG.sidestepFrom, sidestepChance: CFG.sidestepChance,
+    reactTime: CFG.reactTime, laneTime: CFG.laneTime,
   });
   Peds.reset({ laneWidth: CFG.laneWidth, walkSpeed: CFG.pedWalk, seed: seed ^ 0x5bd1e995 });
   Barriers.reset({ laneWidth: CFG.laneWidth, coneChance: CFG.coneChance, seed: seed ^ 0x27d4eb2f });
@@ -212,6 +218,8 @@ canvas.addEventListener("mousedown", start);
 // =====================================================================
 // How much Hrishi limps (0..1): full while injured, fading out over the last half second.
 const hurtAmount = () => clamp(game.injured / 0.5, 0, 1);
+// Road speed of level i (0-based), times baseSpeed. js/level.js gets this same function.
+const speedMul = (i) => Math.min(CFG.speedCap, 1 + CFG.speedStep * i);
 
 function update(dt) {
   game.time += dt;
@@ -222,7 +230,8 @@ function update(dt) {
   let target = 5;                                          // title screen jogs slowly
   if (game.state === "over" || game.state === "home") target = 0;   // the run is over: he stops
   else if (game.state === "run") {
-    target = CFG.baseSpeed * (game.stumble > 0 ? CFG.stumbleSpeed : game.injured > 0 ? CFG.injuredSpeed : 1);
+    target = CFG.baseSpeed * speedMul(Math.max(0, game.level))
+           * (game.stumble > 0 ? CFG.stumbleSpeed : game.injured > 0 ? CFG.injuredSpeed : 1);
   }
   const ease = game.stumble > 0 ? 12 : CFG.speedEase;      // brake hard, recover gently
   if (game.state === "over" || game.state === "home") game.endT += dt;
@@ -241,7 +250,7 @@ function update(dt) {
     // the director hands out the hazard rows that are now spawnZ ahead
     // (the director decides where; the level type decides what kind of hazard)
     for (const row of Level.update(game.speed * dt)) {
-      (row.type === "construction" ? Barriers : Peds).spawn(row.z, row.lanes, row.id);
+      (row.type === "construction" ? Barriers : Peds).spawn(row.z, row.lanes, row.id, row.from);
     }
     const lv = Level.state();
     if (lv.home) finishRun();
@@ -264,9 +273,21 @@ function update(dt) {
 // device it briefly runs in slow motion. Wall-clock time would punish slow phones; game time
 // is the same for everyone.
 // =====================================================================
-// Par = a clean run: every level at baseSpeed, plus the short speed-up from the title jog
-// (speed eases from 5 to baseSpeed at rate speedEase, which loses (base - 5) / speedEase metres).
-const parTime = (roll) => roll * CFG.levelSeconds + (CFG.baseSpeed - 5) / CFG.speedEase / CFG.baseSpeed;
+// Par = a clean run: every level at its own speed (speedMul), including the easing into each
+// new speed and the speed-up from the title jog at the start.
+// Each level is the same distance, but later levels are faster, so they take less time.
+// Speed changes aren't instant: easing toward a new speed v from v0 costs (v - v0) / speedEase
+// metres compared with switching instantly, i.e. that many metres / v seconds.
+function parTime(roll) {
+  const L = CFG.levelSeconds * CFG.baseSpeed;
+  let t = 0, prev = 5;                                     // the run starts from the title jog
+  for (let i = 0; i < roll; i++) {
+    const v = CFG.baseSpeed * speedMul(i);
+    t += L / v + (v - prev) / CFG.speedEase / v;
+    prev = v;
+  }
+  return t;
+}
 
 // Best times per roll live in the browser (localStorage). It can be unavailable (private mode,
 // some file:// pages), so every access is wrapped: no best time is better than a crash.

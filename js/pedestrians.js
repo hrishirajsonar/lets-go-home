@@ -2,8 +2,10 @@
 // PEDS — pedestrians walking toward Hrishi on the busy sidewalk level.
 //
 //   reset(opts)   clear everyone; opts come from the game's CONFIG
-//   spawn(z, lanes, row)
-//                 put one pedestrian in each of `lanes` (-1 / 0 / 1) at distance z
+//   spawn(z, lanes, row, from)
+//                 put one pedestrian in each of `lanes` (-1 / 0 / 1) at distance z.
+//                 from (optional, 1-person rows): start in lane `from` and sidestep into
+//                 lanes[0] while still far away (stepStartZ), finishing well before Hrishi
 //   update(dt, roadSpeed, walking = true)
 //                 move everyone toward the camera, drop the ones behind the camera.
 //                 walking = false: everyone stops in place (game over); the road still carries them
@@ -26,6 +28,8 @@ const Peds = (() => {
   const OPT = {
     laneWidth: 2.2,
     walkSpeed: 1.4,      // m/s toward the camera, on top of the road speed
+    stepStartZ: [50, 60],// a sidestep starts somewhere in this distance range...
+    stepTime: 0.7,       // ...and takes this long. At top speed that's over by ~37 m away.
     seed: 1,             // looks only (colours, height, hair); positions come from js/level.js
     // bumped: thrown up and toward the camera, tumbling, out past the side of the screen
     flySide: 2.4,        // m/s sideways, away from Hrishi
@@ -64,10 +68,14 @@ const Peds = (() => {
     list.length = 0;
   }
 
-  function spawn(z, lanes, row = 0) {
-    for (const lane of lanes) {
+  function spawn(z, lanes, row = 0, from) {
+    for (const target of lanes) {
+      const lane = from === undefined ? target : from;
       list.push({
         row, lane,
+        stepTo: from === undefined ? null : target,           // sidestepper: where they're going
+        stepAt: OPT.stepStartZ[0] + rnd() * (OPT.stepStartZ[1] - OPT.stepStartZ[0]),
+        stepT: -1, x0: 0,
         x: lane * OPT.laneWidth + (rnd() - 0.5) * 0.3,       // not perfectly centred: looks less robotic
         z: z + (rnd() - 0.5) * 1.2,
         phase: rnd(),                                        // walk cycles out of step
@@ -94,10 +102,22 @@ const Peds = (() => {
       } else {
         p.z -= closing * dt;
         p.phase = (p.phase + (walk * dt) / 1.3) % 1;   // 1.3 m per full walk cycle
+        if (p.stepTo !== null && walking) sidestep(p, dt);
       }
     }
     // drop the ones behind the camera (array is small, so filtering in place is fine)
     for (let i = list.length - 1; i >= 0; i--) if (list[i].z < 0.5) list.splice(i, 1);
+  }
+
+  // Sidestep: once close enough, slide into the target lane with an ease in and out.
+  // The lane number only changes when the step is done: until then they're in the old lane.
+  function sidestep(p, dt) {
+    if (p.stepT < 0) { if (p.z > p.stepAt) return; p.stepT = 0; p.x0 = p.x; }
+    if (p.stepT >= OPT.stepTime) return;
+    p.stepT = Math.min(OPT.stepTime, p.stepT + dt);
+    const k = p.stepT / OPT.stepTime, e = k * k * (3 - 2 * k);
+    p.x = p.x0 + (p.stepTo * OPT.laneWidth - p.x0) * e;
+    if (k >= 1) p.lane = p.stepTo;
   }
 
   // ---------------- COLLISION ----------------
@@ -163,6 +183,9 @@ const Peds = (() => {
     ctx.save();
     ctx.translate(sx, sy);
     ctx.scale(k, -k);
+    if (p.stepTo !== null && p.stepT > 0 && p.stepT < OPT.stepTime) {   // lean into the sidestep
+      ctx.rotate(-Math.sign(p.stepTo - p.lane) * 0.14 * Math.sin(Math.PI * p.stepT / OPT.stepTime));
+    }
     if (p.hit) {                                   // tumble around the middle of the body, away from Hrishi
       ctx.translate(0, 0.9); ctx.rotate(-p.dir * p.knock * OPT.spin); ctx.translate(0, -0.9);
     }

@@ -57,6 +57,8 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - Rule 1, free lane: a row blocks 1 or 2 lanes, never 3.
 - Rule 2, reaction time: from every free lane of a row, a free lane of the next row must be reachable in reactTime (0.45 s) + laneTime (0.3 s) per lane crossed, at top speed (1.25x base). Gaps that are too short get stretched.
 - Clear road at each level's end (20 m) and the next level's start (25 m); a banner names the level.
+- Difficulty ramps with the level number (not the roll), level 1 -> level 6: speed 14 -> 17.5 m/s (+5% per level, cap 1.25x), row gaps 18-25 m -> 13-18 m, 2-lane rows 45% -> 70%. Rule 2 is checked at each level's own speed, so tighter settings mean more stretched gaps, never impossible ones.
+- Sidestep (sidewalk levels from level 3): the director plans a 1-person row as "starts in lane A, ends in neighbouring lane B" and applies both rules to the final lanes. The pedestrian steps 50-60 m out over 0.7 s, so it's over by ~37 m at top speed; reacting from there takes at most 1.05 s (~20 m).
 - `node tools/level-rows.js` checks the rules on 100k+ rows and runs a bot with those same human limits against real pedestrians at top speed: it must never be hit.
 - Collision (`Peds.collide`): sideways overlap against `runner.x` (where Hrishi actually is, so a half-finished lane change still counts), and a SWEPT depth test (did the pedestrian pass through Hrishi's depth band during the frame?) so slow frames can't skip a hit. A pedestrian that was hit is marked and can't count again; it gets knocked aside and tips over. `node tools/collide.js` checks it.
 
@@ -96,6 +98,9 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Result decided before the die animates | Randomness in one place; ?roll=N can force it; the tumble is only theatre | Result read from the animation |
 | Barriers fill most of the lane (collision half-width 0.85 m) | A barricade across a lane is wide; a late or half-finished lane change should still hit | Narrow hitboxes like pedestrians |
 | Barriers and pedestrians share one API shape | The game dispatches rows by level type with one line; tests treat both the same | Barriers as a special kind of pedestrian |
+| Difficulty by level number, not by roll | Level 3 means the same thing in every run; a low roll is a gentler route home | Scaling with the share of the route done |
+| Sidesteps planned by the director, finished far away | The rules stay provable on final lanes; the player gets a full reaction window after the step | Random sidesteps decided by each pedestrian |
+| Test bot only sees where people are, not the plan | A bot that knows the final lanes would pass even if sidesteps were unfair | Bot reading the director's row data |
 | Pedestrians as simple clipart, not Hrishi's rig | Many on screen, seen briefly, need to read clearly | Reusing the IK skeleton |
 | Character first, then game (plan B) | A decent runner with a game beats a perfect runner with nothing to do | Full animation-state system first |
 
@@ -110,7 +115,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
   - [x] M3.1 Levels: js/level.js owns the level list, row patterns, free-lane and reaction-time rules; progress HUD, level banner, breaks, placeholder home screen; dev roll via ?roll=N
   - [x] M3.2 Dice: roll on the title screen (js/dice.js); after game over or home you roll again; run time, par and best per roll on the home screen
   - [x] M3.3 Construction: fixed barriers (js/barriers.js), levels alternate
-  - [ ] M3.4 Difficulty: speed +5%/level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping from level 3
+  - [x] M3.4 Difficulty: speed +5%/level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping from level 3
   - [ ] M3.5 Sky: afternoon -> sunset -> dusk via one multiply overlay; lit windows and streetlights
 - [ ] M4 Bike: pickup, speed boost, police chase
   - Later: medals against par (gold = under par, only possible with the bike; silver = clean; bronze = home)

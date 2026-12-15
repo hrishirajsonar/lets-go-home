@@ -22,7 +22,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `tools/arm-smoothness.js`: `node tools/arm-smoothness.js [speed] [hurt]` reports hand motion per frame (spikes = popping).
 
-`tools/level-rows.js`: `node tools/level-rows.js` checks the director's rules for every roll over many seeds, then runs a bot with human limits (reaction time, lane speed) at top speed; it must never be hit.
+`tools/level-rows.js`: `node tools/level-rows.js` checks the director's rules (with the difficulty ramp) for every roll over many seeds, then runs a fair bot with human limits that only sees where people actually are; it must never be hit, and every sidestep must finish 25 m+ away.
 
 `tools/collide.js`: `node tools/collide.js` checks hits, misses, grazes and slow frames for pedestrians and both barrier kinds.
 
@@ -47,6 +47,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M3.1 Levels: progress bar, level banner, breaks between levels, home screen
   - [x] M3.2 Dice roll on the title screen; run time vs par and best per roll on the home screen
   - [x] M3.3 Construction level: barricades and cones; levels alternate with the sidewalk
+  - [x] M3.4 Difficulty: +5% speed per level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping pedestrians from level 3
 - [ ] M4 Bike and police chase
 - [ ] M5 Home: coins, quote, homecoming tune
 - [ ] M6 Polish and deploy
