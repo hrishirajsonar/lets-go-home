@@ -8,8 +8,11 @@
 //             pelvis bob/sway/yaw, counter-rotating shoulders, arm FK
 //   draw()    contoured, shaded, outlined body parts drawn far-to-near
 //
-// The game only calls Hrishi.update(dt, speed, laneOffset) and
-// Hrishi.draw(ctx, screenX, screenY, scale). Nothing here reads game globals.
+// The game calls Hrishi.update(dt, speed, laneOffset, hurt) and
+// Hrishi.draw(ctx, screenX, screenY, scale, tint), plus Hrishi.stumble(seconds) on a bump.
+//   hurt  0..1  how much he limps (the game decides when and for how long)
+//   tint  0..1  how red he is drawn
+// Nothing here reads game globals.
 // Local coords: x = right, y = up, z = forward (away from the camera).
 // =====================================================================
 const Hrishi = (() => {
@@ -30,11 +33,14 @@ const Hrishi = (() => {
     bob: 0.045,            // pelvis vertical travel
     lean: 0.16,            // forward torso lean (radians) at full run
     armSwing: 0.75,
+    limpTiming: 0.07,      // hurt leg's stance is rushed, good leg's stance is held longer
+    limpDrop: 0.06,        // pelvis drops when weight lands on the hurt (left) leg
+    limpTilt: 0.07,        // shoulders tilt toward the hurt side on that step
   };
   // Look from the reference sheet: green hoodie (#496B57) with the hood down on his back,
   // ribbed hem and cuffs, navy pants (#303746), chunky beige sneakers (#D9D0BD),
   // dark curly hair (#292B30).
-  const C = {
+  let C = {
     line: "#1d1c22",
     skin: "#c98a5c", skinShade: "#a46a40", skinLight: "#e0a679",
     hair: "#292b30", hairShade: "#222428", hairLight: "#4a4e57",
@@ -44,11 +50,31 @@ const Hrishi = (() => {
   };
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+  // Red tint: every colour except the outline is mixed toward red. Recomputed only when the
+  // amount changes, so a healthy Hrishi costs nothing.
+  const BASE = { ...C }, RED = [215, 45, 40];
+  let tintNow = 0;
+  function setTint(t) {
+    t = Math.round(t * 50) / 50;                                   // small steps: fewer rebuilds
+    if (t === tintNow) return;
+    tintNow = t;
+    const out = {};
+    for (const key in BASE) {
+      const h = BASE[key];
+      if (key === "line") { out[key] = h; continue; }
+      const c = [1, 3, 5].map((i, j) => Math.round(parseInt(h.slice(i, i + 2), 16) * (1 - t) + RED[j] * t));
+      out[key] = h.length > 7 ? `rgba(${c},${parseInt(h.slice(7, 9), 16) / 255})` : `rgb(${c})`;
+    }
+    C = out;
+  }
   const v3 = () => ({ x: 0, y: 0, z: 0 });
   const sp = () => ({ x: 0, y: 0, k: 1 });
 
   // ---------------- state (allocated once, mutated every frame) ----------------
   let phase = 0, runAmt = 0, bob = 0, shift = 0, yaw = 0, lean = 0, roll = 0, look = 0;
+  let limp = 0, limpRoll = 0;                                        // injured gait
+  let stumbleT = 0, stumbleLen = 0.55, stum = 0;                     // bump reaction (0..1 envelope)
   const feet = [-1, 1].map((side, i) => ({ side, off: i * 0.5, pos: v3(), z0: 0, planted: true }));
   const legs = feet.map((f) => ({ f, hip: v3(), knee: v3(), ankle: v3(), s: { hip: sp(), knee: sp(), ankle: sp() } }));
   const arms = [-1, 1].map((side) => ({ side, sh: v3(), el: v3(), hd: v3(), s: { sh: sp(), el: sp(), hd: sp() } }));
@@ -70,15 +96,29 @@ const Hrishi = (() => {
   }
 
   // ---------------- UPDATE ----------------
-  function update(dt, speed, laneOffset) {
+  // A bump: a short lurch forward with arms thrown out. The game calls this once per hit.
+  function stumble(seconds) { stumbleLen = seconds || 0.55; stumbleT = stumbleLen; }
+
+  function update(dt, speed, laneOffset, hurt = 0) {
     runAmt = clamp((speed - 4) / 9, 0, 1);
     const cyc = clamp(speed * GAIT.strideK, GAIT.strideMin, GAIT.strideMax);
     const duty = GAIT.dutyJog + (GAIT.dutyRun - GAIT.dutyJog) * runAmt;
     const a = (duty * cyc) / 2;                                    // landing point ahead of the hip
     phase = (phase + (speed * dt) / cyc) % 1;
 
+    // LIMP: warp time inside the cycle. The left foot is planted around phase 0, the right
+    // around 0.5. Adding a sine makes the clock run fast near 0 (hurt leg: get off it quickly)
+    // and slow near 0.5 (good leg: lean on it). Feet stay locked to the road either way,
+    // because stance still moves the foot back at road speed; only the timing changes.
+    limp += (hurt - limp) * Math.min(1, dt * 6);
+    const gp = (phase + limp * GAIT.limpTiming * Math.sin(2 * Math.PI * phase) + 1) % 1;
+
+    // STUMBLE envelope: 0 -> 1 -> 0 over its length
+    stumbleT = Math.max(0, stumbleT - dt);
+    stum = stumbleT > 0 ? Math.sin(Math.PI * (1 - stumbleT / stumbleLen)) : 0;
+
     for (const f of feet) {
-      const u = (phase + f.off) % 1;
+      const u = (gp + f.off) % 1;
       f.pos.x = f.side * 0.06;
       if (u < duty) {                                              // STANCE: glued to the road
         if (!f.planted) { f.planted = true; f.pos.z = a; }
@@ -94,20 +134,25 @@ const Hrishi = (() => {
 
     // pelvis: lowest at mid-stance (twice per cycle), shifts over the planted foot,
     // yaws so the hip follows its swinging leg
-    const ang = 2 * Math.PI * (phase - duty / 2);
+    const ang = 2 * Math.PI * (gp - duty / 2);
     bob = -GAIT.bob * (0.5 + 0.5 * runAmt) * Math.cos(2 * ang);
+    // limp: extra drop and a shoulder tilt while the hurt (left) leg carries the weight
+    const onHurt = Math.max(0, Math.cos(ang));
+    bob -= limp * GAIT.limpDrop * onHurt * onHurt;
+    limpRoll = -limp * GAIT.limpTilt * Math.cos(ang);
     shift = -0.02 * Math.cos(ang);
     // one smooth wave drives hips, shoulders and arms together (no kinks at foot contact)
     const wave = Math.cos(2 * Math.PI * (phase - 0.08));            // +1 when the left leg is forward
     yaw = wave * (0.6 + 0.4 * runAmt);
     lean += (GAIT.lean * runAmt - lean) * Math.min(1, dt * 4);
+    const leanAll = lean + 0.5 * stum;                             // stumble pitches him forward
 
     // lane change: lean into it, head glances first
     roll += (clamp(laneOffset * 0.09, -0.22, 0.22) - roll) * Math.min(1, dt * 10);
     look += (clamp(laneOffset * 0.025, -0.03, 0.03) - look) * Math.min(1, dt * 12);
 
     // hips
-    const hipY = BODY.hipY - 0.04 * runAmt + bob;
+    const hipY = BODY.hipY - 0.04 * runAmt + bob - 0.07 * stum;
     legs.forEach((L) => {
       const sd = L.f.side;
       L.hip.x = sd * BODY.hipHalf + shift; L.hip.y = hipY; L.hip.z = sd * -0.035 * yaw;
@@ -115,8 +160,8 @@ const Hrishi = (() => {
     });
 
     // spine (FK): lean forward, shoulders counter-rotate against the hips
-    const shY = hipY + (BODY.shoulderY - BODY.hipY) * Math.cos(lean);
-    const shZ = (BODY.shoulderY - BODY.hipY) * Math.sin(lean);
+    const shY = hipY + (BODY.shoulderY - BODY.hipY) * Math.cos(leanAll);
+    const shZ = (BODY.shoulderY - BODY.hipY) * Math.sin(leanAll);
     arms.forEach((A) => {
       const sd = A.side;
       // shoulders counter-rotate against the hips and dip slightly with the swing
@@ -130,6 +175,8 @@ const Hrishi = (() => {
       const flex = 1.0 + 0.1 * runAmt + 0.3 * (0.5 - 0.5 * legFwd);
       A.el.x = A.sh.x + sd * 0.075; A.el.y = A.sh.y - BODY.upperArm * Math.cos(th); A.el.z = A.sh.z + BODY.upperArm * Math.sin(th);
       A.hd.x = A.el.x + sd * 0.01;  A.hd.y = A.el.y - BODY.forearm * Math.cos(th + flex); A.hd.z = A.el.z + BODY.forearm * Math.sin(th + flex);
+      // stumble: arms thrown out to the sides to catch his balance
+      A.el.x += sd * 0.1 * stum; A.hd.x += sd * 0.2 * stum; A.hd.y += 0.16 * stum; A.el.y += 0.05 * stum;
     });
 
     // head stabilises: it rides only part of the bob
@@ -303,6 +350,8 @@ const Hrishi = (() => {
     ctx.save();
     ctx.translate(hip.x, hip.y);
     ctx.rotate(yaw * 0.035);                                   // gentle sway with the stride
+    // seen from behind, pitching forward makes the back look shorter
+    ctx.scale(1, Math.cos(lean + 0.5 * stum) / Math.cos(lean));
 
     // hoodie body
     art(shape(HOODIE), C.hoodie, () => {
@@ -350,15 +399,16 @@ const Hrishi = (() => {
 
   // ---------------- DRAW ----------------
   const legOrder = [legs[0], legs[1]];
-  function draw(c, x, y, scale) {
+  function draw(c, x, y, scale, tint = 0) {
     ctx = c; OX = x; OY = y; S = scale;
+    setTint(tint);
     // shadow shrinks a little when the body is in the air
     ctx.fillStyle = "rgba(0,0,0,0.28)";
     ctx.beginPath(); ctx.ellipse(x + shift * S, y + 0.02 * S, 0.33 * S * (1 - bob * 2), 0.085 * S, 0, 0, Math.PI * 2); ctx.fill();
 
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(roll);
+    ctx.rotate(roll + limpRoll - 0.08 * stum);
     ctx.lineJoin = "round";
     // painter's order: further from the camera first
     if (legOrder[0].knee.z < legOrder[1].knee.z) { const t = legOrder[0]; legOrder[0] = legOrder[1]; legOrder[1] = t; }
@@ -372,5 +422,5 @@ const Hrishi = (() => {
     ctx.restore();
   }
 
-  return { update, draw, name: "Hrishi", _arms: arms };   // _arms: exposed for the smoothness test
+  return { update, draw, stumble, name: "Hrishi", _arms: arms };   // _arms: exposed for the smoothness test
 })();

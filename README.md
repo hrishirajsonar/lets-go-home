@@ -7,11 +7,13 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 ## Code map
 
-`js/hrishi.js`: the player character. Proportions, leg IK, gait cycle with feet locked to the road, contoured shaded drawing. The game only calls `Hrishi.update(dt, speed, laneOffset)` and `Hrishi.draw(ctx, x, y, scale)`.
+`js/hrishi.js`: the player character. Proportions, leg IK, gait cycle with feet locked to the road, limp, stumble, contoured shaded drawing. The game calls `Hrishi.update(dt, speed, laneOffset, hurt)`, `Hrishi.draw(ctx, x, y, scale, tint)` and `Hrishi.stumble(seconds)`.
 
 `js/pedestrians.js`: pedestrians. Spawns rows that block 1 or 2 lanes (never 3), walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.update(dt, roadSpeed)`, `Peds.collide(x, z, halfWidth, depth)`, `Peds.draw(...)` and reads `Peds.list`.
 
-`tools/pose-sheet.html`: dev tool that renders one stride frame by frame (`?speed=14`).
+`tools/pose-sheet.html`: dev tool that renders one stride frame by frame (`?speed=14`, `&hurt=1` for the limp, `&tint=0.3`).
+
+`tools/arm-smoothness.js`: `node tools/arm-smoothness.js [speed] [hurt]` reports hand motion per frame (spikes = popping).
 
 `tools/ped-rows.js`: `node tools/ped-rows.js` replays 200 seeded runs and checks that no row blocks all three lanes.
 
@@ -29,9 +31,10 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 ## Milestones
 - [x] M1 Road and runner
-- [ ] M2 Pedestrians, punch, injured timer, game over
+- [ ] M2 Pedestrians, bump, injured timer, game over
   - [x] M2.1 Pedestrians walk toward Hrishi in rows (no collision yet)
-  - [x] M2.2 Collision (red flash for now)
+  - [x] M2.2 Collision
+  - [x] M2.3 Bump: Hrishi stumbles and limps for 4 s, the pedestrian flies toward the camera
 - [ ] M3 Dice and levels
 - [ ] M4 Bike and police chase
 - [ ] M5 Home: coins, quote, homecoming tune

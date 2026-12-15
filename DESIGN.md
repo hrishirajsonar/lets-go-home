@@ -21,7 +21,7 @@ A 3-lane browser runner with a destination. At the start you roll a die: the num
 ## Damage rule
 | State | First hit | Timer | Second hit during timer |
 |---|---|---|---|
-| On foot | Punched / trips; runs injured (limping walk, slower, red tint) | 4 s | Game over: "You didn't make it home" |
+| On foot | Bumps into a pedestrian and stumbles (the pedestrian is thrown toward the camera); runs injured (limping jog at 0.6 speed, blinks red) | 4 s | Game over: "You didn't make it home" |
 | On the bike | Police chase starts (siren, flashing lights) | 5 s | Game over: "Caught" |
 
 Bike (v1's only vehicle): pickup in a lane, about 1.6 times faster for a limited ride. Risk comes from speed (less reaction time), never from random accidents.
@@ -40,7 +40,10 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - Upper body (hoodie, hood, hair, ears) is ONE fixed clipart drawing (`HOODIE`, `HOOD`, `HAIR_SHAPE` command lists) that rides on the body: follows the hips, bobs, sways.
 - Legs: two-bone IK; feet are locked to the road while planted (they move back at exactly road speed). Stride length scales with speed.
 - Arms: one smooth stride wave drives shoulders and arms; elbows always bent; arms always drawn at his sides (prevents hands popping).
-- Dev tools: `tools/pose-sheet.html?speed=14` (one stride frame by frame), `node tools/arm-smoothness.js` (hand motion per frame; spikes = popping).
+- Injured (`hurt` 0..1): a limp made by warping time inside the stride (the hurt left leg's stance is rushed, the good leg's held longer), plus a pelvis drop and shoulder tilt on the hurt step. Feet stay locked to the road. The game owns the 4 s timer; the character only knows how to limp.
+- Bump (`stumble(seconds)`): short lurch forward (back foreshortens, body drops) with arms thrown out.
+- Tint (`tint` 0..1): every colour but the outline mixed toward red; the game makes it blink rather than hold, because a steady red turns the green hoodie brown.
+- Dev tools: `tools/pose-sheet.html?speed=14&hurt=1&tint=0.3` (one stride frame by frame), `node tools/arm-smoothness.js [speed] [hurt]` (hand motion per frame; spikes = popping).
 
 ## Pedestrians (`js/pedestrians.js`)
 - Simple front-facing clipart figures (same outline style as Hrishi), not Hrishi's IK rig: they are obstacles seen for ~2 s, so readable beats detailed.
@@ -61,17 +64,22 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Fixed camera | Following camera slid the whole street on phones | Camera follows runner |
 | Character upper body as one clipart piece | Cleaner, matches the reference art | Per-joint torso rebuilt every frame |
 | Pedestrians in rows, all at one speed | Free lane guaranteed by construction, no runtime checks | Independent spawns with a free-lane check |
-| Swept collision in depth | At dt = 0.05 s a pedestrian moves ~0.95 m per frame; a current-position test missed 26% of hits | Checking only the current z |
+| Swept collision in depth | At dt = 0.05 s a pedestrian moves ~0.95 m per frame; a current-position test missed 25–40% of hits in the test | Checking only the current z |
 | Collide against `runner.x`, not `runner.lane` | Mid-lane-change Hrishi is still partly in the old lane | Lane-index comparison |
+| Bump and stumble, not a punch | Hrishi runs into people; keeps the tone light, nobody is hostile | Being punched |
+| Bumped pedestrian is thrown at the camera | Visible and funny; at full speed a pedestrian knocked aside is gone in 0.2 s | Tipping over in place |
+| Throw aimed at the camera's height | The camera looks down from ~4.9 m, so anything lower moves DOWN the screen as it comes closer | Fixed upward speed |
+| Injured = limping jog at 0.6 speed | Feet are locked to the road, so a real walk would mean ~2 m/s and a crawling game | Limping walk |
+| Hurt shown as a red blink plus a draining bar | Steady red tint turned the hoodie brown; the bar tells the player when they're safe | Steady tint, no timer UI |
 | Pedestrians as simple clipart, not Hrishi's rig | Many on screen, seen briefly, need to read clearly | Reusing the IK skeleton |
 | Character first, then game (plan B) | A decent runner with a game beats a perfect runner with nothing to do | Full animation-state system first |
 
 ## Milestones
 - [x] M1 Road and runner (plus character rebuild)
-- [ ] M2 Pedestrians: spawning, collision, punch, injured limp (walk state), game over
+- [ ] M2 Pedestrians: spawning, collision, bump, injured limp, game over
   - [x] M2.1 Pedestrians spawn in rows and walk toward Hrishi (no collision yet)
   - [x] M2.2 Collision (red edge flash as placeholder feedback)
-  - [ ] M2.3 Injured limp and 4 s timer
+  - [x] M2.3 Bump: stumble, injured limp and 4 s timer, pedestrian thrown toward the camera
   - [ ] M2.4 Game over and restart
 - [ ] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change
 - [ ] M4 Bike: pickup, speed boost, police chase

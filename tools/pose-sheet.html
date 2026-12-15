@@ -1,16 +1,17 @@
 <!DOCTYPE html><html><body style="margin:0;background:#3d4050">
-<!-- Dev tool: renders one stride of Hrishi frame by frame so we can check feet and joints. -->
+<!-- Dev tool: renders one stride of Hrishi frame by frame so we can check feet and joints.
+     ?speed=14   road speed     ?hurt=1   limping (0..1)     ?tint=0.3   red tint -->
 <canvas id="c" width="1500" height="560"></canvas>
 <script src="../js/hrishi.js"></script>
 <script>
 const c=document.getElementById('c'), x=c.getContext('2d');
-const speed=+(new URLSearchParams(location.search).get('speed')||14);
-for(let i=0;i<120;i++) Hrishi.update(1/60, speed, 0);          // settle
+const q=new URLSearchParams(location.search), speed=+(q.get('speed')||14), hurt=+(q.get('hurt')||0), tint=+(q.get('tint')||0);
+for(let i=0;i<120;i++) Hrishi.update(1/60, speed, 0, hurt);    // settle
 const steps=6, cycle=Math.min(5,Math.max(1.5,speed*0.36)), dt=cycle/speed/steps/4;
 for(let f=0;f<steps;f++){
-  for(let j=0;j<4;j++) Hrishi.update(dt, speed, 0);
+  for(let j=0;j<4;j++) Hrishi.update(dt, speed, 0, hurt);
   const cx=130+f*245, gy=500;
   x.strokeStyle='#8890a0'; x.beginPath(); x.moveTo(cx-110,gy); x.lineTo(cx+110,gy); x.stroke();
-  Hrishi.draw(x, cx, gy, 230);
+  Hrishi.draw(x, cx, gy, 230, tint);
 }
 </script></body></html>

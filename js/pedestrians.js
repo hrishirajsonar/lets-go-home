@@ -7,8 +7,9 @@
 //                 drop the ones that passed behind the camera
 //   draw(ctx, ped, screenX, screenY, scale, hazeRGB, hazeAmount)
 //                 one front-facing clipart figure, feet at (screenX, screenY)
-//   collide(x, z, halfWidth, depth)
-//                 swept hit test against a body at (x, z); returns the pedestrian hit or null
+//   collide(x, z, halfWidth, depth, aimY)
+//                 swept hit test against a body at (x, z); returns the pedestrian hit or null.
+//                 aimY = camera height: a bumped pedestrian is thrown so they fly past the camera.
 //   list          the live pedestrians (the game reads x, z to sort them for drawing)
 //
 // Like js/hrishi.js, nothing here reads game globals. World units are metres,
@@ -29,6 +30,11 @@ const Peds = (() => {
     gapMin: 18, gapMax: 25,   // metres between rows
     twoLaneChance: 0.45, // chance a row blocks 2 lanes instead of 1
     seed: 1,
+    // bumped: thrown up and toward the camera, tumbling, out past the side of the screen
+    flySide: 2.4,        // m/s sideways, away from Hrishi
+    flyToward: 6,        // m/s toward the camera (slower than the road: stays on screen longer)
+    gravity: 12,         // m/s²
+    spin: 7,             // radians per second of tumble
   };
 
   // Small seeded random generator (mulberry32): same seed, same street.
@@ -78,7 +84,7 @@ const Peds = (() => {
         longHair: rnd() < 0.35,
         look: { top: pick(LOOK.top), pants: pick(LOOK.pants), skin: pick(LOOK.skin), hair: pick(LOOK.hair), shoe: pick(LOOK.shoe) },
         prevZ: z,                                            // z last frame, for the swept hit test
-        hit: false, knock: 0, vx: 0, dir: 0,                 // set when Hrishi runs into them
+        hit: false, knock: 0, vx: 0, vy: 0, y: 0, dir: 0,    // set when Hrishi bumps into them
       });
     }
     rowId++;
@@ -88,12 +94,15 @@ const Peds = (() => {
     const closing = roadSpeed + OPT.walkSpeed;     // how fast they approach the camera
     for (const p of list) {
       p.prevZ = p.z;
-      p.z -= closing * dt;
-      p.phase = (p.phase + (OPT.walkSpeed * dt) / 1.3) % 1;   // 1.3 m per full walk cycle
-      if (p.hit) {                                 // knocked aside: slides out of the lane and tips over
+      if (p.hit) {                                 // flying: simple projectile, no longer walking
         p.knock += dt;
+        p.z -= OPT.flyToward * dt;
         p.x += p.vx * dt;
-        p.vx *= Math.exp(-4 * dt);
+        p.vy -= OPT.gravity * dt;
+        p.y = Math.max(0, p.y + p.vy * dt);
+      } else {
+        p.z -= closing * dt;
+        p.phase = (p.phase + (OPT.walkSpeed * dt) / 1.3) % 1;   // 1.3 m per full walk cycle
       }
     }
     // drop the ones behind the camera (array is small, so filtering in place is fine)
@@ -112,14 +121,21 @@ const Peds = (() => {
   // Testing only the current z would miss hits on slow frames: at 19 m/s and dt = 0.05 s a
   // pedestrian moves ~0.95 m per frame, which is more than the band is deep.
   const PED_HALF = 0.2;                            // half a pedestrian's shoulder width, metres
-  function collide(x, z, halfWidth, depth) {
+  function collide(x, z, halfWidth, depth, aimY = 4) {
     for (const p of list) {
       if (p.hit) continue;                         // already bumped: can't count twice
       if (Math.abs(p.x - x) > halfWidth + PED_HALF) continue;
       if (p.z > z + depth || p.prevZ < z - depth) continue;
       p.hit = true;
       p.dir = p.x === x ? (rnd() < 0.5 ? -1 : 1) : Math.sign(p.x - x);   // pushed away from Hrishi
-      p.vx = p.dir * 3;
+      p.vx = p.dir * OPT.flySide;
+      // Aim at the camera. The camera looks down from aimY metres, so something only rises
+      // on screen once it is higher than the camera. Pick the upward speed that puts the
+      // pedestrian's middle at camera height when they reach z = 0.8, just before the lens:
+      //   y(T) = vy*T - g*T²/2 = aimY   =>   vy = (aimY + g*T²/2) / T
+      const T = Math.max(0.2, (p.z - 0.8) / OPT.flyToward);
+      p.vy = (aimY - 0.9 + OPT.gravity * T * T / 2) / T;
+      p.y = 0; p.knock = 0;
       return p;
     }
     return null;
@@ -153,14 +169,18 @@ const Peds = (() => {
     const bob = -0.02 * Math.cos(2 * th);              // highest at mid-stance, twice per cycle
     const ol = Math.max(1 / k, 0.022);                 // outline: never thinner than 1 px
 
-    // shadow (screen space, before the flip)
-    ctx.fillStyle = `rgba(0,0,0,${0.25 * (1 - hz)})`;
-    ctx.beginPath(); ctx.ellipse(sx, sy + 0.02 * k, 0.24 * k, 0.065 * k, 0, 0, Math.PI * 2); ctx.fill();
+    // shadow (screen space, before the flip); none while flying
+    if (!p.hit) {
+      ctx.fillStyle = `rgba(0,0,0,${0.25 * (1 - hz)})`;
+      ctx.beginPath(); ctx.ellipse(sx, sy + 0.02 * k, 0.24 * k, 0.065 * k, 0, 0, Math.PI * 2); ctx.fill();
+    }
 
     ctx.save();
     ctx.translate(sx, sy);
     ctx.scale(k, -k);
-    if (p.hit) ctx.rotate(-p.dir * Math.min(1, p.knock * 6) * 0.6);   // tip over, away from Hrishi
+    if (p.hit) {                                   // tumble around the middle of the body, away from Hrishi
+      ctx.translate(0, 0.9); ctx.rotate(-p.dir * p.knock * OPT.spin); ctx.translate(0, -0.9);
+    }
 
     // legs: seen from the front, the forward leg's foot is nearer the camera so it sits lower;
     // the leg swinging forward lifts its foot. Draw the back leg first.

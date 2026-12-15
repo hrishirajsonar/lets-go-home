@@ -43,6 +43,12 @@ const CFG = {
   hitHalfWidth: 0.22,  // half his shoulder width, metres; a graze closer than this counts
   hitDepth: 0.3,       // how deep his body is front to back
   hitFlash: 0.4,       // seconds the red edge flash lasts
+  // after a bump (M2.3)
+  injuredTime: 4,      // seconds Hrishi limps; a second bump inside this window ends the run (M2.4)
+  injuredSpeed: 0.6,   // road speed while limping, times baseSpeed
+  stumbleTime: 0.55,   // seconds of the bump stumble
+  stumbleSpeed: 0.35,  // road speed during the stumble, times baseSpeed
+  speedEase: 3,        // how quickly speed follows its target (higher = snappier)
 };
 const ROAD_HALF = CFG.laneWidth * 1.5;          // 3 lanes, centred on x = 0
 const WALL_X = ROAD_HALF + CFG.sidewalk;        // where buildings start
@@ -63,7 +69,7 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 
-const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0 };
+const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, injured: 0, stumble: 0 };
 const runner = { lane: 0, x: 0 };
 
 // =====================================================================
@@ -129,7 +135,7 @@ function moveLane(dir) {
 }
 function start() {
   if (game.state === "title") {
-    game.state = "run"; game.hintTimer = 4; game.hits = 0; game.flash = 0;
+    game.state = "run"; game.hintTimer = 4; game.hits = 0; game.flash = 0; game.injured = 0; game.stumble = 0;
     Peds.reset({
       laneWidth: CFG.laneWidth, spawnZ: CFG.drawDistance, firstRowZ: CFG.pedFirstRow,
       walkSpeed: CFG.pedWalk, gapMin: CFG.pedGapMin, gapMax: CFG.pedGapMax,
@@ -156,28 +162,44 @@ canvas.addEventListener("mousedown", start);
 // =====================================================================
 // UPDATE — move the world forward by dt seconds
 // =====================================================================
+// How much Hrishi limps (0..1): full while injured, fading out over the last half second.
+const hurtAmount = () => clamp(game.injured / 0.5, 0, 1);
+
 function update(dt) {
   game.time += dt;
-  game.speed = game.state === "run" ? CFG.baseSpeed : 5;   // title screen jogs slowly
+  game.injured = Math.max(0, game.injured - dt);
+  game.stumble = Math.max(0, game.stumble - dt);
+  // target speed: stumble < limping < full run. Speed eases toward it, so the bump reads as a
+  // sudden check followed by a slow recovery rather than a jump.
+  let target = 5;                                          // title screen jogs slowly
+  if (game.state === "run") {
+    target = CFG.baseSpeed * (game.stumble > 0 ? CFG.stumbleSpeed : game.injured > 0 ? CFG.injuredSpeed : 1);
+  }
+  const ease = game.stumble > 0 ? 12 : CFG.speedEase;      // brake hard, recover gently
+  game.speed += (target - game.speed) * Math.min(1, dt * ease);
   game.dist += game.speed * dt;
   game.hintTimer = Math.max(0, game.hintTimer - dt);
   // ease toward the target lane instead of teleporting
   const targetX = runner.lane * CFG.laneWidth;
   runner.x += (targetX - runner.x) * Math.min(1, dt * CFG.laneLerp);
-  Hrishi.update(dt, game.speed, targetX - runner.x);
+  Hrishi.update(dt, game.speed, targetX - runner.x, hurtAmount());
   game.flash = Math.max(0, game.flash - dt);
   if (game.state === "run") {
     Peds.update(dt, game.speed);
     // collide against where Hrishi actually is (runner.x), not the lane he's heading for
-    const ped = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth);
+    const ped = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth, camH);
     if (ped) onHit(ped);
   }
 }
 
-// What a hit does. M2.2: count it and flash. M2.3 adds the injured limp and timer.
+// What a bump does: Hrishi stumbles, then limps for injuredTime seconds.
+// M2.4 will make a bump during that window end the run; for now it just restarts the timer.
 function onHit(ped) {
   game.hits++;
   game.flash = CFG.hitFlash;
+  game.stumble = CFG.stumbleTime;
+  game.injured = CFG.injuredTime;
+  Hrishi.stumble(CFG.stumbleTime);
 }
 
 // =====================================================================
@@ -278,12 +300,16 @@ function drawPole(p) {
 // and how far he still has to go to reach his lane, then where to stand on screen.
 function drawRunner() {
   const p = project(runner.x, 0, CFG.playerZ);
-  Hrishi.draw(ctx, p.x, p.y, p.s * 1.05);
+  // while hurt he blinks red (short flashes, his real colours in between),
+  // blinking faster as the timer runs out
+  const h = hurtAmount(), beat = 7 + (1 - game.injured / CFG.injuredTime) * 9;
+  const blink = Math.pow(Math.max(0, Math.sin(game.time * beat)), 3);
+  Hrishi.draw(ctx, p.x, p.y, p.s * 1.05, h * 0.4 * blink);
 }
 
 // Pedestrians live in js/pedestrians.js; the game projects their feet and passes the haze.
 function drawPed(item) {
-  const p = project(item.ped.x, 0, item.ped.z);
+  const p = project(item.ped.x, item.ped.y, item.ped.z);   // y > 0 while flying
   Peds.draw(ctx, item.ped, p.x, p.y, p.s, PAL.fog, fogAmount(item.ped.z));
 }
 
@@ -308,7 +334,8 @@ function drawWorld() {
     for (const side of [-1, 1]) list.push({ z, draw: drawPole, side });
   }
   for (const ped of Peds.list) {
-    if (ped.z > 1.2 && ped.z < far) list.push({ z: ped.z, draw: drawPed, ped });
+    // flying pedestrians may come closer to the camera than walking ones
+    if (ped.z > (ped.hit ? 0.7 : 1.2) && ped.z < far) list.push({ z: ped.z, draw: drawPed, ped });
   }
   list.push({ z: CFG.playerZ, draw: drawRunner });
 
@@ -330,9 +357,10 @@ function drawUI() {
     ctx.font = `400 ${Math.min(W * 0.04, 18)}px system-ui, sans-serif`;
     ctx.fillStyle = "rgba(255,255,255,0.85)";
     ctx.fillText("Hrishi is heading home.", W / 2, H * 0.44);
-  } else if (game.hintTimer > 0) {
+  } else if (game.hintTimer > 0 && game.injured <= 0) {   // the hurt bar takes priority
     drawHintText();
   }
+  if (game.state === "run" && game.injured > 0) drawInjuredBar();
   if (game.flash > 0) {
     // red glow around the screen edges, fading out
     const a = game.flash / CFG.hitFlash, r = Math.hypot(W, H) / 2;
@@ -340,6 +368,18 @@ function drawUI() {
     g.addColorStop(0, "rgba(220,30,30,0)"); g.addColorStop(1, `rgba(220,30,30,${0.55 * a})`);
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
+}
+
+// Draining bar at the top: how long until Hrishi is safe again.
+function drawInjuredBar() {
+  const w = Math.min(W * 0.5, 260), h = 8, x = (W - w) / 2, y = H * 0.05;
+  ctx.fillStyle = "rgba(20,10,10,0.45)";
+  ctx.beginPath(); ctx.roundRect(x - 2, y - 2, w + 4, h + 4, 6); ctx.fill();
+  ctx.fillStyle = "#e0453a";
+  ctx.beginPath(); ctx.roundRect(x, y, w * game.injured / CFG.injuredTime, h, 4); ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.font = `600 ${Math.min(W * 0.038, 16)}px system-ui, sans-serif`;
+  ctx.fillText("Hurt: avoid the next bump", W / 2, y + h + 20);
 }
 
 function drawHintText() {
