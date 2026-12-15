@@ -26,6 +26,10 @@ A 3-lane browser runner with a destination. At the start you roll a die: the num
 | On the bike | Police chase starts (siren, flashing lights) | 5 s | Game over: "Caught" |
 
 Bike (v1's only vehicle): pickup in a lane, about 1.6 times faster for a limited ride. Risk comes from speed (less reaction time), never from random accidents.
+- One bike per level, parked early (40-80 m in) so the ride (250 m) ends inside the level. Run into it to grab it; a bar shows the ride left. ~6.6 s saved per ride against ~2 s per bump.
+- The director (`js/level.js`) places the bike, in a free lane of the row before it, with 10 m clear road around it. Every gap overlapping a possible ride (bike to bike + 250 m + a 30 m tail for slowing down) passes rule 2 at BIKE speed, so riding is fast but always dodgeable. Skipping the bike makes that stretch a bit easier on foot.
+- Braking after a ride is twice as quick as speeding up, so the 30 m tail is enough.
+- One danger timer (M4.3): hurt on foot (4 s) or police chase on the bike (5 s); a second hit while either runs ends the run ("You didn't make it home" / "Caught").
 
 ## Reward at home
 Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homecoming tune generated in the browser with Web Audio from the run (roll, time, bike used), and a quote from our own list. Later: saved coins + avatar shop, AI-generated music via a small backend (never an API key in the client).
@@ -59,7 +63,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - Clear road at each level's end (20 m) and the next level's start (25 m); a banner names the level.
 - Difficulty ramps with the level number (not the roll), level 1 -> level 6: speed 14 -> 17.5 m/s (+5% per level, cap 1.25x), row gaps 18-25 m -> 13-18 m, 2-lane rows 45% -> 70%. Rule 2 is checked at each level's own speed, so tighter settings mean more stretched gaps, never impossible ones.
 - Sidestep (sidewalk levels from level 3): the director plans a 1-person row as "starts in lane A, ends in neighbouring lane B" and applies both rules to the final lanes. The pedestrian steps 50-60 m out over 0.7 s, so it's over by ~37 m at top speed; reacting from there takes at most 1.05 s (~20 m).
-- `node tools/level-rows.js` checks the rules on 100k+ rows and runs a bot with those same human limits against real pedestrians at top speed: it must never be hit.
+- `node tools/level-rows.js` checks the rules on 100k+ rows and runs a bot with those same human limits against real pedestrians and barriers, at each level's speed, once riding every bike it safely can and once skipping them: it must never be hit.
 - Collision (`Peds.collide`): sideways overlap against `runner.x` (where Hrishi actually is, so a half-finished lane change still counts), and a SWEPT depth test (did the pedestrian pass through Hrishi's depth band during the frame?) so slow frames can't skip a hit. A pedestrian that was hit is marked and can't count again; it gets knocked aside and tips over. `node tools/collide.js` checks it.
 
 ## Decision log
@@ -70,6 +74,10 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Lane changes only | Simple, works with swipes | Jump and slide |
 | Second hit inside a timer ends the run | One-hit death makes players quit | Instant game over |
 | Bike risk from speed, not random accidents | Random punishment feels unfair | Random accident chance |
+| Director places the bike and plans its stretch at bike speed | Rows planned for running speed come too fast to dodge on the bike (0.46 s apart at level 6); planning the stretch keeps the reaction-time guarantee | Bike spawned anywhere, rows unchanged |
+| Ride measured in metres, one bike per level, early | The director knows where a ride can happen; every roll can beat par | Ride in seconds; bikes from level 2 |
+| One danger timer for hurt and police chase | Same rule, one code path; edge cases (ride ending mid-chase, grabbing a bike while hurt) settle themselves | Two separate timers |
+| Siren and all sound in M5 | Audio needs a first tap and a mute button; build that once with the homecoming tune | Siren in M4 |
 | Generated tune + quote as v1 surprise | Free, instant, unique | AI music API (cost, exposed key); memes (copyright) |
 | 2D pseudo-3D canvas, no framework | Looks 3D at a fraction of the effort; game loop stays visible | Three.js, Phaser |
 | Fixed camera | Following camera slid the whole street on phones | Camera follows runner |
@@ -118,6 +126,10 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
   - [x] M3.4 Difficulty: speed +5%/level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping from level 3
   - [x] M3.5 Sky: afternoon -> sunset -> dusk via a light colour applied to every colour; lit windows and streetlights
 - [ ] M4 Bike: pickup, speed boost, police chase
+  - [x] M4.1 Pickup and ride: js/bike.js, one bike per level, 1.6x for 250 m, ride bar; stretch planned at bike speed (Hrishi still runs: placeholder)
+  - [ ] M4.2 Riding pose: Hrishi pedals using his leg IK, hands on the bars, getting on and off blends
+  - [ ] M4.3 Police chase: a hit on the bike starts a 5 s chase (car, lights, bar); one danger timer; "Caught"
+  - [ ] M4.4 Medals: gold under par, silver clean, bronze home; best medal per roll on the title
   - Later: medals against par (gold = under par, only possible with the bike; silver = clean; bronze = home)
 - [ ] M5 Home: coins, quote, generated homecoming tune
 - [ ] M6 Polish and deploy: shareable link, phone test

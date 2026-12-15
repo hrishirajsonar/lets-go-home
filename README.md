@@ -14,6 +14,8 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `js/barriers.js`: construction-level obstacles: striped barricades (fall over when bumped) and cone rows (scatter). Same shape of API as pedestrians: `reset`, `spawn`, `update`, `collide`, `draw`, `list`.
 
+`js/bike.js`: the parked rental bike (side-on, with a pulsing ring on the road). Same API shape; `collide` means Hrishi grabbed it. Where it goes is decided by `js/level.js`; ride speed and length belong to the game.
+
 `js/dice.js`: the die on the title screen. `Dice.roll(result)` starts the tumble (the game picks the result first; the animation is theatre), `Dice.update(dt)`, `Dice.draw(...)`, `Dice.phase`.
 
 `js/pedestrians.js`: pedestrians. Places people in the lanes `level.js` hands out, walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.spawn(z, lanes, row)`, `Peds.update(dt, roadSpeed, walking)`, `Peds.collide(...)`, `Peds.draw(...)` and reads `Peds.list`.
@@ -22,7 +24,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `tools/arm-smoothness.js`: `node tools/arm-smoothness.js [speed] [hurt]` reports hand motion per frame (spikes = popping).
 
-`tools/level-rows.js`: `node tools/level-rows.js` checks the director's rules (with the difficulty ramp) for every roll over many seeds, then runs a fair bot with human limits that only sees where people actually are; it must never be hit, and every sidestep must finish 25 m+ away.
+`tools/level-rows.js`: `node tools/level-rows.js` checks the director's rules (with the difficulty ramp) for every roll over many seeds, then runs a fair bot with human limits that only sees where people actually are, once grabbing every bike it safely can and once ignoring them; it must never be hit, and every sidestep must finish 25 m+ away.
 
 `tools/collide.js`: `node tools/collide.js` checks hits, misses, grazes and slow frames for pedestrians and both barrier kinds.
 
@@ -50,5 +52,9 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M3.4 Difficulty: +5% speed per level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping pedestrians from level 3
   - [x] M3.5 Sky: afternoon -> sunset -> dusk along the route; windows and streetlights light up
 - [ ] M4 Bike and police chase
+  - [x] M4.1 Pickup and ride: one bike per level, 1.6x speed for 250 m, ride bar; the director plans the road around a ride at bike speed
+  - [ ] M4.2 Riding pose
+  - [ ] M4.3 Police chase
+  - [ ] M4.4 Medals
 - [ ] M5 Home: coins, quote, homecoming tune
 - [ ] M6 Polish and deploy

@@ -12,7 +12,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
 // One hand-placed pedestrian, no spawning; count hits as it walks past a runner standing at x.
 function pass(pedX, runnerX, dt) {
   P.reset({});
-  P.list.push({ row: 0, lane: 0, x: pedX, z: 20 + Math.random(), prevZ: 20, phase: 0, size: 1, longHair: false, look: {}, hit: false, knock: 0, vx: 0, dir: 0 });
+  P.list.push({ row: 0, lane: 0, x: pedX, z: 20 + Math.random(), prevZ: 20, phase: 0, size: 1, longHair: false, look: {}, hit: false, knock: 0, vx: 0, dir: 0, stepTo: null });
   let hits = 0;
   for (let t = 0; t < 3; t += dt) { P.update(dt, SPEED); if (P.collide(runnerX, PZ, HALF, DEPTH)) hits++; }
   return hits;
@@ -30,7 +30,7 @@ for (let i = 0; i < 200; i++) {
   swept += pass(0, 0, 0.05);
   // what a check on the current z only would see
   P.reset({});
-  const p = { x: 0, z: 20 + Math.random(), prevZ: 20, phase: 0, hit: false };
+  const p = { x: 0, z: 20 + Math.random(), prevZ: 20, phase: 0, hit: false, stepTo: null };
   P.list.push(p);
   let seen = false;
   for (let t = 0; t < 3; t += 0.05) { P.update(0.05, SPEED); if (Math.abs(p.z - PZ) <= DEPTH) seen = true; }

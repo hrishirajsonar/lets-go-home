@@ -5,7 +5,8 @@
 //   update(dRoad)      Hrishi moved dRoad metres along the road; returns the rows that
 //                      should appear now: [{ id, pos, z, lanes, free, level, type, from }]
 //                      (lanes = the BLOCKED lanes, -1 / 0 / 1; from = a sidestepper's
-//                      starting lane, see SIDESTEP below)
+//                      starting lane, see SIDESTEP below). A bike pickup comes through the
+//                      same list as { id, pos, z, type: "bike", lane, level }.
 //   state()            { index, count, type, levelFrac, totalFrac, home }
 //   params(i)          difficulty of level i (0-based): gaps, 2-lane chance, sidestep chance
 //
@@ -26,6 +27,15 @@
 // A, steps into neighbouring lane B". The rules are applied to the FINAL lanes. A 1-person
 // row leaves 2 lanes free, so after the step one is still free (rule 1). js/pedestrians.js
 // makes the step happen far away (50-60 m), so it is over well before the row arrives.
+//
+// BIKE (M4): one bike per level, parked in a lane early in the level. Riding it is
+// bikeMul times faster for rideLength metres, so rows planned for running speed would come too
+// fast to dodge. The director places the bike itself, so it knows where a ride could happen:
+// every gap that overlaps [bike, bike + rideLength + rideTail] is planned at BIKE speed (the
+// tail covers slowing down after the ride). Skipping the bike makes that stretch a little
+// easier on foot; that's fine. The bike goes rideClear metres after a row, in one of that
+// row's free lanes (so it's reachable), and the next row keeps rideClear metres after it.
+// The whole stretch ends inside the level, before its end clearance.
 //
 // Positions: a row's `pos` is a distance along the road, measured like `dRoad`. The row is
 // handed out when it is spawnZ metres ahead; its z (distance from the camera) is pos - run.
@@ -51,6 +61,11 @@ const Level = (() => {
     twoLaneChance: [0.45, 0.7],
     sidestepFrom: 3,     // first level (1-based) where pedestrians may sidestep
     sidestepChance: [0.4, 0.7],
+    bikeMul: 1.6,        // bike speed, times the level's speed
+    rideLength: 250,     // metres one bike ride lasts
+    rideTail: 30,        // metres after a ride still planned at bike speed (slowing down)
+    bikeFrom: [40, 80],  // the bike goes after the first row this far into a level (random in range)
+    bikeClear: 10,       // free road before and after the parked bike
     reactTime: 0.45,     // seconds to notice a row
     laneTime: 0.3,       // seconds per lane crossed (swipe + slide)
     seed: 1,
@@ -65,14 +80,24 @@ const Level = (() => {
   }
 
   let run = 0, total = 0, rowId = 0, pending = null, prev = null;
+  let bikeFrom = [], bikes = [], bikeQueue = [];   // per level: where to look for a spot; placed bikes
 
   function start(opts) {
     Object.assign(OPT, opts || {});
     seed = OPT.seed | 0;
     run = 0; rowId = 0; prev = null;
     total = OPT.roll * OPT.levelLength;
+    bikeFrom = []; bikes = []; bikeQueue = [];
+    for (let i = 0; i < OPT.roll; i++) {
+      bikeFrom.push(i * OPT.levelLength + OPT.bikeFrom[0] + rnd() * (OPT.bikeFrom[1] - OPT.bikeFrom[0]));
+    }
     pending = makeRow(null, OPT.firstRowAt);
   }
+
+  // the stretch (row positions) where Hrishi might be on the bike, for each placed bike
+  const stretchOf = (b) => [b.pos, b.pos + OPT.rideLength + OPT.rideTail];
+  // is any part of the gap [a, b] inside a possible ride? Then plan it at bike speed.
+  const onBike = (a, b) => bikes.some((k) => { const [s, e] = stretchOf(k); return a < e && b > s; });
 
   const levelAt = (pos) => Math.min(OPT.roll - 1, Math.floor(pos / OPT.levelLength));
   const typeOf = (i) => OPT.types[i % OPT.types.length];
@@ -116,9 +141,20 @@ const Level = (() => {
     const free = [-1, 0, 1].filter((l) => !blocked.includes(l)); // rules use the FINAL lanes
     let pos = at;
     if (after) {
+      // the level's bike: right after the first row past bikeFrom, in one of its free lanes
+      if (!bikes.some((k) => k.level === lv) && after.pos >= bikeFrom[lv]) {
+        const bpos = after.pos + OPT.bikeClear;
+        if (bpos + OPT.rideLength + OPT.rideTail <= (lv + 1) * OPT.levelLength - OPT.endClear) {
+          const bike = { id: rowId++, pos: bpos, type: "bike", lane: after.free[Math.floor(rnd() * after.free.length)], level: lv };
+          bikes.push(bike); bikeQueue.push(bike);
+        }
+      }
       const gap = P.gapMin + rnd() * (P.gapMax - P.gapMin);
-      const need = neededTime(after.free, free) * P.speed;       // rule 2, as a distance, at this level's speed
-      pos = after.pos + Math.max(gap, need);
+      const need = neededTime(after.free, free);                 // rule 2, in seconds...
+      pos = after.pos + Math.max(gap, need * P.speed);           // ...as a distance at this level's speed
+      if (onBike(after.pos, pos)) pos = after.pos + Math.max(gap, need * P.speed * OPT.bikeMul);   // or at bike speed
+      const bike = bikes.find((k) => k.pos > after.pos && k.pos < pos + OPT.bikeClear);
+      if (bike) pos = Math.max(pos, bike.pos + OPT.bikeClear);   // keep the parked bike clear
     }
     // keep rows out of the clear stretches; past a level's end, start the next level fresh
     const lvEnd = (lv + 1) * OPT.levelLength;
@@ -132,6 +168,11 @@ const Level = (() => {
   function update(dRoad) {
     run += dRoad;
     const out = [];
+    while (bikeQueue.length && bikeQueue[0].pos - run < OPT.spawnZ) {
+      const b = bikeQueue.shift();
+      b.z = b.pos - run;
+      out.push(b);
+    }
     while (pending && pending.pos - run < OPT.spawnZ) {
       pending.z = pending.pos - run;
       out.push(pending);
@@ -151,5 +192,6 @@ const Level = (() => {
     };
   }
 
-  return { start, update, state, params, neededTime, opt: OPT };
+  // bikes placed so far (tests read this to check the stretches)
+  return { start, update, state, params, neededTime, bikes: () => bikes, opt: OPT };
 })();

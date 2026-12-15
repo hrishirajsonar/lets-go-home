@@ -19,6 +19,7 @@
 <script src="js/hrishi.js"></script>
 <script src="js/pedestrians.js"></script>
 <script src="js/barriers.js"></script>
+<script src="js/bike.js"></script>
 <script src="js/level.js"></script>
 <script src="js/dice.js"></script>
 <script>
@@ -56,6 +57,12 @@ const CFG = {
   bannerTime: 2.5,     // seconds the "Level 2 / 5" banner shows
   levelTypes: ["sidewalk", "construction"],   // repeats: level 1 sidewalk, 2 construction, 3 sidewalk...
   coneChance: 0.4,     // construction: share of cone rows vs striped barricades
+  // bike (M4): one parked bike per level; js/level.js plans the road around a ride at bike speed
+  bikeMul: 1.6,        // bike speed, times the level's running speed
+  rideLength: 250,     // metres one ride lasts (~6-7 s saved, a bump costs ~2 s)
+  rideTail: 30,        // metres after a ride still planned at bike speed, while he slows down
+  bikeFrom: [40, 80],  // the bike is parked after the first row this many metres into a level
+  bikeClear: 10,       // free road before and after the parked bike
   // collision (M2): Hrishi's body as a box on the road
   hitHalfWidth: 0.22,  // half his shoulder width, metres; a graze closer than this counts
   hitDepth: 0.3,       // how deep his body is front to back
@@ -108,7 +115,8 @@ let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 // state: "title" -> "run" -> "over" (two bumps) or "home" (all levels cleared)
 // state: "title" (roll the die) -> "run" -> "over" (two bumps) or "home" (all levels) -> "title"
 const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, injured: 0, stumble: 0, endT: 0,
-               level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false, tod: 0 };
+               level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false, tod: 0,
+               ride: 0, bikeUsed: false };          // ride = metres of bike ride left
 const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zone" };
 // dev shortcut: index.html?roll=5 makes the die always land on 5
 // (Math.min/max, not clamp(): the helpers are defined further down, and a const can't be used before its line runs)
@@ -197,14 +205,14 @@ function start() {
 function toTitle() {
   game.state = "title";
   Dice.reset();
-  Peds.reset({}); Barriers.reset({});                     // clear the street of the last run's hazards
+  Peds.reset({}); Barriers.reset({}); Bike.reset({});     // clear the street of the last run's hazards
   runner.lane = 0;
 }
 
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
 function newRun(roll) {
   Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, injured: 0, stumble: 0, endT: 0,
-                        level: -1, banner: 0, roll, runTime: 0, best: null, newBest: false });
+                        level: -1, banner: 0, roll, runTime: 0, best: null, newBest: false, ride: 0, bikeUsed: false });
   game.runs++;
   runner.lane = 0; runner.x = 0;
   const seed = (Math.random() * 1e9) | 0;
@@ -215,7 +223,9 @@ function newRun(roll) {
     gapMin: [CFG.rowGap[0][0], CFG.rowGap[1][0]], gapMax: [CFG.rowGap[0][1], CFG.rowGap[1][1]],
     twoLaneChance: CFG.twoLaneChance, sidestepFrom: CFG.sidestepFrom, sidestepChance: CFG.sidestepChance,
     reactTime: CFG.reactTime, laneTime: CFG.laneTime,
+    bikeMul: CFG.bikeMul, rideLength: CFG.rideLength, rideTail: CFG.rideTail, bikeFrom: CFG.bikeFrom, bikeClear: CFG.bikeClear,
   });
+  Bike.reset({ laneWidth: CFG.laneWidth });
   Peds.reset({ laneWidth: CFG.laneWidth, walkSpeed: CFG.pedWalk, seed: seed ^ 0x5bd1e995 });
   Barriers.reset({ laneWidth: CFG.laneWidth, coneChance: CFG.coneChance, seed: seed ^ 0x27d4eb2f });
 }
@@ -252,10 +262,14 @@ function update(dt) {
   let target = 5;                                          // title screen jogs slowly
   if (game.state === "over" || game.state === "home") target = 0;   // the run is over: he stops
   else if (game.state === "run") {
+    // on the bike: bike speed, whatever else is going on (M4.3 adds the police chase on a hit)
     target = CFG.baseSpeed * speedMul(Math.max(0, game.level))
-           * (game.stumble > 0 ? CFG.stumbleSpeed : game.injured > 0 ? CFG.injuredSpeed : 1);
+           * (game.ride > 0 ? CFG.bikeMul : game.stumble > 0 ? CFG.stumbleSpeed : game.injured > 0 ? CFG.injuredSpeed : 1);
   }
-  const ease = game.stumble > 0 ? 12 : CFG.speedEase;      // brake hard, recover gently
+  // brake hard in a stumble, recover gently; slowing down after a ride is quicker than speeding
+  // up (js/level.js plans rideTail metres at bike speed; this makes sure that's enough)
+  const ease = game.stumble > 0 && game.ride <= 0 ? 12
+             : game.state === "run" && game.speed > target ? 2 * CFG.speedEase : CFG.speedEase;
   if (game.state === "over" || game.state === "home") game.endT += dt;
   if (game.state === "run") game.runTime += dt;            // game time, not the wall clock (see finishRun)
   if (game.state === "title") Dice.update(dt);
@@ -266,6 +280,7 @@ function update(dt) {
   game.banner = Math.max(0, game.banner - dt);
   game.speed += (target - game.speed) * Math.min(1, dt * ease);
   game.dist += game.speed * dt;
+  if (game.ride > 0) game.ride = Math.max(0, game.ride - game.speed * dt);   // the ride is a distance
   game.hintTimer = Math.max(0, game.hintTimer - dt);
   // ease toward the target lane instead of teleporting
   const targetX = runner.lane * CFG.laneWidth;
@@ -276,13 +291,19 @@ function update(dt) {
     // the director hands out the hazard rows that are now spawnZ ahead
     // (the director decides where; the level type decides what kind of hazard)
     for (const row of Level.update(game.speed * dt)) {
-      (row.type === "construction" ? Barriers : Peds).spawn(row.z, row.lanes, row.id, row.from);
+      if (row.type === "bike") Bike.spawn(row.z, row.lane, row.id);
+      else (row.type === "construction" ? Barriers : Peds).spawn(row.z, row.lanes, row.id, row.from);
     }
     const lv = Level.state();
     if (lv.home) finishRun();
     else if (lv.index !== game.level) { game.level = lv.index; game.banner = CFG.bannerTime; }
     Peds.update(dt, game.speed);
     Barriers.update(dt, game.speed);
+    Bike.update(dt, game.speed);
+    // run into a parked bike: grab it (not while already riding: the director never puts two that close)
+    if (game.ride <= 0 && Bike.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth)) {
+      game.ride = CFG.rideLength; game.bikeUsed = true; game.hintTimer = 0;
+    }
     // collide against where Hrishi actually is (runner.x), not the lane he's heading for
     const hit = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth, camH)
              || Barriers.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth);
@@ -290,6 +311,7 @@ function update(dt) {
   } else if (game.state === "over" || game.state === "home") {
     Peds.update(dt, game.speed, false);                    // everyone stops; a thrown one still lands
     Barriers.update(dt, game.speed);
+    Bike.update(dt, game.speed);
   }
 }
 
@@ -498,6 +520,11 @@ function drawBarrier(item) {
   Barriers.draw(ctx, item.b, p.x, p.y, p.s, SKY.fog, fogAmount(item.b.z), SKY.light);
 }
 
+function drawBike(item) {
+  const p = project(item.b.x, 0, item.b.z);
+  Bike.draw(ctx, item.b, p.x, p.y, p.s, SKY.fog, fogAmount(item.b.z), SKY.light);
+}
+
 // Painter's algorithm: collect everything, draw farthest first so near things cover far things.
 function drawWorld() {
   const list = [];
@@ -525,6 +552,9 @@ function drawWorld() {
   for (const b of Barriers.list) {
     if (b.z > 1.2 && b.z < far) list.push({ z: b.z, draw: drawBarrier, b });
   }
+  for (const b of Bike.list) {
+    if (b.z > 1.2 && b.z < far) list.push({ z: b.z, draw: drawBike, b });
+  }
   list.push({ z: CFG.playerZ, draw: drawRunner });
 
   list.sort((a, b) => b.z - a.z);
@@ -535,11 +565,12 @@ function drawUI() {
   ctx.textAlign = "center";
   if (game.state === "title") {
     drawTitle();
-  } else if (game.hintTimer > 0 && game.injured <= 0) {   // the hurt bar takes priority
+  } else if (game.hintTimer > 0 && game.injured <= 0 && game.ride <= 0) {   // the bars take priority
     drawHintText();
   }
   if (game.state === "run") drawProgress();
   if (game.state === "run" && game.banner > 0) drawBanner();
+  if (game.state === "run" && game.ride > 0) drawRideBar();
   if (game.state === "run" && game.injured > 0) drawInjuredBar();
   if (game.state === "over") drawEndScreen("You didn't make it home", ["Two bumps in a row. Hrishi needs a moment.", progressText()], "roll again");
   if (game.state === "home") drawEndScreen("Home!", homeLines(), "roll again");
@@ -659,8 +690,20 @@ function drawBanner() {
 }
 
 // Draining bar under the progress bar: how long until Hrishi is safe again.
-function drawInjuredBar() {
+// Bike ride left: a teal bar under the progress bar (the hurt bar moves below it while riding).
+function drawRideBar() {
   const w = Math.min(W * 0.5, 260), h = 8, x = (W - w) / 2, y = hudTop() + 44;
+  ctx.fillStyle = "rgba(10,20,20,0.45)";
+  ctx.beginPath(); ctx.roundRect(x - 2, y - 2, w + 4, h + 4, 6); ctx.fill();
+  ctx.fillStyle = "#4fd8c4";
+  ctx.beginPath(); ctx.roundRect(x, y, w * game.ride / CFG.rideLength, h, 4); ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.font = `600 ${Math.min(W * 0.038, 16)}px system-ui, sans-serif`;
+  ctx.fillText("Bike!", W / 2, y + h + 20);
+}
+
+function drawInjuredBar() {
+  const w = Math.min(W * 0.5, 260), h = 8, x = (W - w) / 2, y = hudTop() + 44 + (game.ride > 0 ? 40 : 0);
   ctx.fillStyle = "rgba(20,10,10,0.45)";
   ctx.beginPath(); ctx.roundRect(x - 2, y - 2, w + 4, h + 4, 6); ctx.fill();
   ctx.fillStyle = "#e0453a";
