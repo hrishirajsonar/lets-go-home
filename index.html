@@ -20,6 +20,7 @@
 <script src="js/pedestrians.js"></script>
 <script src="js/barriers.js"></script>
 <script src="js/bike.js"></script>
+<script src="js/police.js"></script>
 <script src="js/level.js"></script>
 <script src="js/dice.js"></script>
 <script>
@@ -69,6 +70,7 @@ const CFG = {
   hitFlash: 0.4,       // seconds the red edge flash lasts
   // after a bump (M2.3)
   injuredTime: 4,      // seconds Hrishi limps; a second bump inside this window ends the run (M2.4)
+  chaseTime: 5,        // seconds of police chase after a bump on the bike; a second bump inside it: "Caught" (M4.3)
   injuredSpeed: 0.6,   // road speed while limping, times baseSpeed
   stumbleTime: 0.55,   // seconds of the bump stumble
   stumbleSpeed: 0.35,  // road speed during the stumble, times baseSpeed
@@ -114,7 +116,8 @@ let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 
 // state: "title" -> "run" -> "over" (two bumps) or "home" (all levels cleared)
 // state: "title" (roll the die) -> "run" -> "over" (two bumps) or "home" (all levels) -> "title"
-const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, injured: 0, stumble: 0, endT: 0,
+const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, stumble: 0, endT: 0,
+               danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt",   // the one danger timer: "hurt" (on foot) or "police" (bike)
                level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false, tod: 0,
                ride: 0, bikeUsed: false };          // ride = metres of bike ride left
 const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zone" };
@@ -205,13 +208,13 @@ function start() {
 function toTitle() {
   game.state = "title";
   Dice.reset();
-  Peds.reset({}); Barriers.reset({}); Bike.reset({});     // clear the street of the last run's hazards
+  Peds.reset({}); Barriers.reset({}); Bike.reset({}); Police.reset();   // clear the street of the last run
   runner.lane = 0;
 }
 
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
 function newRun(roll) {
-  Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, injured: 0, stumble: 0, endT: 0,
+  Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt",
                         level: -1, banner: 0, roll, runTime: 0, best: null, newBest: false, ride: 0, bikeUsed: false });
   game.runs++;
   runner.lane = 0; runner.x = 0;
@@ -226,6 +229,7 @@ function newRun(roll) {
     bikeMul: CFG.bikeMul, rideLength: CFG.rideLength, rideTail: CFG.rideTail, bikeFrom: CFG.bikeFrom, bikeClear: CFG.bikeClear,
   });
   Bike.reset({ laneWidth: CFG.laneWidth });
+  Police.reset();
   Peds.reset({ laneWidth: CFG.laneWidth, walkSpeed: CFG.pedWalk, seed: seed ^ 0x5bd1e995 });
   Barriers.reset({ laneWidth: CFG.laneWidth, coneChance: CFG.coneChance, seed: seed ^ 0x27d4eb2f });
 }
@@ -248,14 +252,18 @@ canvas.addEventListener("mousedown", start);
 // =====================================================================
 // UPDATE — move the world forward by dt seconds
 // =====================================================================
-// How much Hrishi limps (0..1): full while injured, fading out over the last half second.
-const hurtAmount = () => clamp(game.injured / 0.5, 0, 1);
+// The damage rule has ONE timer: after a bump, game.danger counts down. Its kind says what it
+// looks like: "hurt" (limping, red blink) after a bump on foot, "police" (chase) after a bump on
+// the bike. A second bump while it runs ends the run, worded by the kind that was running.
+const hurting = () => game.danger > 0 && game.dangerKind === "hurt";
+// How much Hrishi limps (0..1): full while hurt, fading out over the last half second.
+const hurtAmount = () => (game.dangerKind === "hurt" ? clamp(game.danger / 0.5, 0, 1) : 0);
 // Road speed of level i (0-based), times baseSpeed. js/level.js gets this same function.
 const speedMul = (i) => Math.min(CFG.speedCap, 1 + CFG.speedStep * i);
 
 function update(dt) {
   game.time += dt;
-  game.injured = Math.max(0, game.injured - dt);
+  game.danger = Math.max(0, game.danger - dt);
   game.stumble = Math.max(0, game.stumble - dt);
   // target speed: stumble < limping < full run. Speed eases toward it, so the bump reads as a
   // sudden check followed by a slow recovery rather than a jump.
@@ -264,7 +272,7 @@ function update(dt) {
   else if (game.state === "run") {
     // on the bike: bike speed, whatever else is going on (M4.3 adds the police chase on a hit)
     target = CFG.baseSpeed * speedMul(Math.max(0, game.level))
-           * (game.ride > 0 ? CFG.bikeMul : game.stumble > 0 ? CFG.stumbleSpeed : game.injured > 0 ? CFG.injuredSpeed : 1);
+           * (game.ride > 0 ? CFG.bikeMul : game.stumble > 0 ? CFG.stumbleSpeed : hurting() ? CFG.injuredSpeed : 1);
   }
   // brake hard in a stumble, recover gently; slowing down after a ride is quicker than speeding
   // up (js/level.js plans rideTail metres at bike speed; this makes sure that's enough)
@@ -287,6 +295,7 @@ function update(dt) {
   runner.x += (targetX - runner.x) * Math.min(1, dt * CFG.laneLerp);
   Hrishi.update(dt, game.speed, targetX - runner.x, hurtAmount(), game.state === "run" && game.ride > 0);
   game.flash = Math.max(0, game.flash - dt);
+  Police.update(dt, game.danger > 0 && game.dangerKind === "police", runner.x);
   if (game.state === "run") {
     // the director hands out the hazard rows that are now spawnZ ahead
     // (the director decides where; the level type decides what kind of hazard)
@@ -345,7 +354,7 @@ function loadBest(roll) {
 function saveBest(roll, t) { try { localStorage.setItem("lgh.best.roll" + roll, t.toFixed(2)); } catch {} }
 
 function finishRun() {
-  game.state = "home"; game.endT = 0; game.injured = 0;
+  game.state = "home"; game.endT = 0; game.danger = 0;
   const prev = loadBest(game.roll);
   game.newBest = prev === null || game.runTime < prev;
   game.best = game.newBest ? game.runTime : prev;
@@ -358,18 +367,27 @@ function fmtTime(t) {
   return `${m}:${s < 10 ? "0" : ""}${s.toFixed(1)}`;
 }
 
-// What a bump does: Hrishi stumbles, then limps for injuredTime seconds.
-// A second bump inside that window ends the run (DESIGN.md: damage rule).
-function onHit(ped) {
+// What a bump does (DESIGN.md: damage rule). A second bump while the danger timer runs ends
+// the run. Otherwise: on foot he stumbles and limps for injuredTime seconds; on the bike he
+// wobbles but keeps going, and the police chase him for chaseTime seconds.
+// Edge cases settle themselves: a ride can end mid-chase (the chase goes on), and he can grab a
+// bike while hurt (he rides, but the timer still runs).
+function onHit() {
   game.hits++;
   game.flash = CFG.hitFlash;
-  game.stumble = CFG.stumbleTime;
-  Hrishi.stumble(CFG.stumbleTime);
-  if (game.injured > 0) {
+  const onBike = game.ride > 0;
+  Hrishi.stumble(onBike ? 0.35 : CFG.stumbleTime);         // on the bike: a short wobble
+  if (game.danger > 0) {
     game.state = "over"; game.endT = 0;
-    game.injured = 0;                                      // the hurt bar and blinking stop
+    game.overKind = game.dangerKind;                       // "hurt" -> didn't make it, "police" -> caught
+    game.danger = 0;                                       // bars and blinking stop
+    if (game.overKind === "police") Police.caught();
+  } else if (onBike) {
+    game.dangerKind = "police"; game.danger = game.dangerLen = CFG.chaseTime;
+    Police.chase(runner.x);
   } else {
-    game.injured = CFG.injuredTime;
+    game.stumble = CFG.stumbleTime;
+    game.dangerKind = "hurt"; game.danger = game.dangerLen = CFG.injuredTime;
   }
 }
 
@@ -503,7 +521,7 @@ function drawRunner() {
   const p = project(runner.x, 0, CFG.playerZ);
   // while hurt he blinks red (short flashes, his real colours in between),
   // blinking faster as the timer runs out
-  const h = hurtAmount(), beat = 7 + (1 - game.injured / CFG.injuredTime) * 9;
+  const h = hurtAmount(), beat = 7 + (1 - game.danger / CFG.injuredTime) * 9;
   const blink = Math.pow(Math.max(0, Math.sin(game.time * beat)), 3);
   Hrishi.draw(ctx, p.x, p.y, p.s * 1.05, h * 0.4 * blink, SKY.light);
 }
@@ -556,6 +574,8 @@ function drawWorld() {
     if (b.z > 1.2 && b.z < far) list.push({ z: b.z, draw: drawBike, b });
   }
   list.push({ z: CFG.playerZ, draw: drawRunner });
+  // the police car is between the camera and Hrishi, so it's drawn after (over) everything
+  list.push({ z: 0.1, draw: () => Police.draw(ctx, project, SKY.light, CFG.playerZ) });
 
   list.sort((a, b) => b.z - a.z);
   for (const item of list) item.draw(item);
@@ -565,14 +585,16 @@ function drawUI() {
   ctx.textAlign = "center";
   if (game.state === "title") {
     drawTitle();
-  } else if (game.hintTimer > 0 && game.injured <= 0 && game.ride <= 0) {   // the bars take priority
+  } else if (game.hintTimer > 0 && game.danger <= 0 && game.ride <= 0) {   // the bars take priority
     drawHintText();
   }
+  Police.drawLights(ctx, W, H);                           // under the HUD, over the street
   if (game.state === "run") drawProgress();
   if (game.state === "run" && game.banner > 0) drawBanner();
   if (game.state === "run" && game.ride > 0) drawRideBar();
-  if (game.state === "run" && game.injured > 0) drawInjuredBar();
-  if (game.state === "over") drawEndScreen("You didn't make it home", ["Two bumps in a row. Hrishi needs a moment.", progressText()], "roll again");
+  if (game.state === "run" && game.danger > 0) drawDangerBar();
+  if (game.state === "over" && game.overKind === "police") drawEndScreen("Caught", ["The police caught up with Hrishi.", progressText()], "roll again");
+  else if (game.state === "over") drawEndScreen("You didn't make it home", ["Two bumps in a row. Hrishi needs a moment.", progressText()], "roll again");
   if (game.state === "home") drawEndScreen("Home!", homeLines(), "roll again");
   if (game.flash > 0) {
     // red glow around the screen edges, fading out
@@ -702,15 +724,17 @@ function drawRideBar() {
   ctx.fillText("Bike!", W / 2, y + h + 20);
 }
 
-function drawInjuredBar() {
+// The danger timer draining: red "Hurt" on foot, red/blue flashing "Police!" after a bump on the bike.
+function drawDangerBar() {
   const w = Math.min(W * 0.5, 260), h = 8, x = (W - w) / 2, y = hudTop() + 44 + (game.ride > 0 ? 40 : 0);
+  const police = game.dangerKind === "police", blue = Math.sin(game.time * 14) > 0;
   ctx.fillStyle = "rgba(20,10,10,0.45)";
   ctx.beginPath(); ctx.roundRect(x - 2, y - 2, w + 4, h + 4, 6); ctx.fill();
-  ctx.fillStyle = "#e0453a";
-  ctx.beginPath(); ctx.roundRect(x, y, w * game.injured / CFG.injuredTime, h, 4); ctx.fill();
+  ctx.fillStyle = police && blue ? "#3a7bff" : "#e0453a";
+  ctx.beginPath(); ctx.roundRect(x, y, w * game.danger / game.dangerLen, h, 4); ctx.fill();
   ctx.fillStyle = "#fff";
   ctx.font = `600 ${Math.min(W * 0.038, 16)}px system-ui, sans-serif`;
-  ctx.fillText("Hurt: avoid the next bump", W / 2, y + h + 20);
+  ctx.fillText(police ? "Police! Avoid the next bump" : "Hurt: avoid the next bump", W / 2, y + h + 20);
 }
 
 function drawHintText() {

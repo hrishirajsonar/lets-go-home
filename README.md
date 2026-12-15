@@ -16,6 +16,8 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `js/bike.js`: the parked rental bike (side-on, with a pulsing ring on the road). Same API shape; `collide` means Hrishi grabbed it. Where it goes is decided by `js/level.js`; ride speed and length belong to the game.
 
+`js/police.js`: the police car in a chase (visual only). Drawn in world space with the game's `project()`: only the front of its hood shows at the bottom of the screen, right behind Hrishi; its off-screen light bar flashes red and blue up from the bottom corners. `chase(x)`, `caught()`, `update`, `draw`, `drawLights`.
+
 `js/dice.js`: the die on the title screen. `Dice.roll(result)` starts the tumble (the game picks the result first; the animation is theatre), `Dice.update(dt)`, `Dice.draw(...)`, `Dice.phase`.
 
 `js/pedestrians.js`: pedestrians. Places people in the lanes `level.js` hands out, walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.spawn(z, lanes, row)`, `Peds.update(dt, roadSpeed, walking)`, `Peds.collide(...)`, `Peds.draw(...)` and reads `Peds.list`.
@@ -54,7 +56,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 - [ ] M4 Bike and police chase
   - [x] M4.1 Pickup and ride: one bike per level, 1.6x speed for 250 m, ride bar; the director plans the road around a ride at bike speed
   - [x] M4.2 Riding pose: pedals through the leg IK, hands on the bars, leaning with the bike; getting on and off blends
-  - [ ] M4.3 Police chase
+  - [x] M4.3 Police chase: a bump on the bike starts a 5 s chase (police car on his tail, flashing lights, bar); one danger timer for hurt and chase; "Caught"
   - [ ] M4.4 Medals
 - [ ] M5 Home: coins, quote, homecoming tune
 - [ ] M6 Polish and deploy

@@ -23,13 +23,16 @@ A 3-lane browser runner with a destination. At the start you roll a die: the num
 | State | First hit | Timer | Second hit during timer |
 |---|---|---|---|
 | On foot | Bumps into a pedestrian and stumbles (the pedestrian is thrown toward the camera); runs injured (limping jog at 0.6 speed, blinks red) | 4 s | Game over: "You didn't make it home" |
-| On the bike | Police chase starts (siren, flashing lights) | 5 s | Game over: "Caught" |
+| On the bike | Wobbles but keeps riding at full speed; police chase starts (a police car on his tail, red/blue light flashing up from the screen corners; siren comes with the audio in M5) | 5 s | Game over: "Caught" (the car pulls up behind him) |
+
+Both rows are ONE danger timer (`game.danger`) with a kind (`hurt` / `police`); a second hit while it runs ends the run, worded by the kind that was running. So a ride can end mid-chase (the chase goes on, and a bump on foot then means "Caught"), and grabbing a bike while hurt still ends the run on the next bump.
 
 Bike (v1's only vehicle): pickup in a lane, about 1.6 times faster for a limited ride. Risk comes from speed (less reaction time), never from random accidents.
 - One bike per level, parked early (40-80 m in) so the ride (250 m) ends inside the level. Run into it to grab it; a bar shows the ride left. ~6.6 s saved per ride against ~2 s per bump.
 - The director (`js/level.js`) places the bike, in a free lane of the row before it, with 10 m clear road around it. Every gap overlapping a possible ride (bike to bike + 250 m + a 30 m tail for slowing down) passes rule 2 at BIKE speed, so riding is fast but always dodgeable. Skipping the bike makes that stretch a bit easier on foot.
 - Braking after a ride is twice as quick as speeding up, so the 30 m tail is enough.
 - One danger timer (M4.3): hurt on foot (4 s) or police chase on the bike (5 s); a second hit while either runs ends the run ("You didn't make it home" / "Caught").
+- The police car (`js/police.js`) is visual only. The camera is ~4.9 m up and Hrishi 4 m ahead of it, so a car right behind him is mostly below the screen: only the front of a tall hood shows ("POLICE" across it, headlights lighting the road around him). The roof light bar is off-screen, so its flashing is drawn as red and blue light spilling up from the bottom corners. It follows his lane with a lag, drops back when the chase ends, and pulls up close when he's caught.
 
 ## Reward at home
 Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homecoming tune generated in the browser with Web Audio from the run (roll, time, bike used), and a quote from our own list. Later: saved coins + avatar shop, AI-generated music via a small backend (never an API key in the client).
@@ -80,6 +83,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Ride measured in metres, one bike per level, early | The director knows where a ride can happen; every roll can beat par | Ride in seconds; bikes from level 2 |
 | Ridden bike drawn by the rig; parked bike by js/bike.js | From behind the bike sits both behind and in front of his legs, so only the rig can draw it in the right order; the parked one is a world object like a barrier | One bike module drawing both |
 | One danger timer for hurt and police chase | Same rule, one code path; edge cases (ride ending mid-chase, grabbing a bike while hurt) settle themselves | Two separate timers |
+| Police car seen as its hood at the screen bottom + light from the corners | From the high camera, a car right behind him is mostly off-screen; drawing it in the world keeps perspective and lane-following honest, and the corner glow stands in for the light bar | A full car drawn in screen space (would sit on top of the road in the wrong perspective) |
 | Siren and all sound in M5 | Audio needs a first tap and a mute button; build that once with the homecoming tune | Siren in M4 |
 | Generated tune + quote as v1 surprise | Free, instant, unique | AI music API (cost, exposed key); memes (copyright) |
 | 2D pseudo-3D canvas, no framework | Looks 3D at a fraction of the effort; game loop stays visible | Three.js, Phaser |
@@ -131,7 +135,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - [ ] M4 Bike: pickup, speed boost, police chase
   - [x] M4.1 Pickup and ride: js/bike.js, one bike per level, 1.6x for 250 m, ride bar; stretch planned at bike speed (Hrishi still runs: placeholder)
   - [x] M4.2 Riding pose: Hrishi pedals using his leg IK, hands on the bars, getting on and off blends
-  - [ ] M4.3 Police chase: a hit on the bike starts a 5 s chase (car, lights, bar); one danger timer; "Caught"
+  - [x] M4.3 Police chase: a hit on the bike starts a 5 s chase (car, lights, bar); one danger timer; "Caught"
   - [ ] M4.4 Medals: gold under par, silver clean, bronze home; best medal per roll on the title
   - Later: medals against par (gold = under par, only possible with the bike; silver = clean; bronze = home)
 - [ ] M5 Home: coins, quote, generated homecoming tune
