@@ -19,6 +19,7 @@
 <script src="js/hrishi.js"></script>
 <script src="js/pedestrians.js"></script>
 <script src="js/level.js"></script>
+<script src="js/dice.js"></script>
 <script>
 "use strict";
 
@@ -38,7 +39,6 @@ const CFG = {
   // pedestrians (M2)
   pedWalk: 1.4,        // their walking speed toward Hrishi, m/s
   // levels (M3): passed to js/level.js, which decides where every hazard row goes
-  devRoll: 3,          // levels per run until the dice arrive (M3.2); override with ?roll=N
   levelSeconds: 30,    // level length = this many seconds at baseSpeed (it's a distance)
   firstRowAt: 60,      // metres before the first row of a run
   levelStartClear: 25, // clear road at the start of each later level (banner time)
@@ -83,12 +83,13 @@ const ctx = canvas.getContext("2d");
 let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 
 // state: "title" -> "run" -> "over" (two bumps) or "home" (all levels cleared)
+// state: "title" (roll the die) -> "run" -> "over" (two bumps) or "home" (all levels) -> "title"
 const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, injured: 0, stumble: 0, endT: 0,
-               level: -1, banner: 0 };
+               level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false };
 const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zone" };
-// dev shortcut until the dice exist: index.html?roll=5
+// dev shortcut: index.html?roll=5 makes the die always land on 5
 // (Math.min/max, not clamp(): the helpers are defined further down, and a const can't be used before its line runs)
-const ROLL = Math.min(6, Math.max(1, Math.round(+new URLSearchParams(location.search).get("roll")) || CFG.devRoll));
+const FORCED_ROLL = Math.min(6, Math.max(0, Math.round(+new URLSearchParams(location.search).get("roll")) || 0));   // 0 = random
 const runner = { lane: 0, x: 0 };
 
 // =====================================================================
@@ -152,19 +153,34 @@ function moveLane(dir) {
   if (game.state !== "run") return;
   runner.lane = clamp(runner.lane + dir, -1, 1);
 }
-// Tap / Space: starts from the title screen, restarts after game over or reaching home.
+// Tap / Space does one thing per screen:
+//   title, die waiting  -> roll it        title, die landed -> start the run
+//   game over / home    -> back to the title to roll again
 function start() {
-  if (game.state === "title") newRun(true);
-  else if ((game.state === "over" || game.state === "home") && game.endT > CFG.endInputDelay) newRun(false);
+  if (game.state === "title") {
+    if (Dice.phase === "idle") Dice.roll(FORCED_ROLL || 1 + Math.floor(Math.random() * 6));   // the result is decided now
+    else if (Dice.phase === "done" && Dice.doneT > 0.4) newRun(Dice.face);
+  } else if ((game.state === "over" || game.state === "home") && game.endT > CFG.endInputDelay) {
+    toTitle();
+  }
+}
+
+function toTitle() {
+  game.state = "title";
+  Dice.reset();
+  Peds.reset({});                                         // clear the street of the last run's people
+  runner.lane = 0;
 }
 
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
-function newRun(showHint) {
-  Object.assign(game, { state: "run", hintTimer: showHint ? 4 : 0, hits: 0, flash: 0, injured: 0, stumble: 0, endT: 0, level: -1, banner: 0 });
+function newRun(roll) {
+  Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, injured: 0, stumble: 0, endT: 0,
+                        level: -1, banner: 0, roll, runTime: 0, best: null, newBest: false });
+  game.runs++;
   runner.lane = 0; runner.x = 0;
   const seed = (Math.random() * 1e9) | 0;
   Level.start({
-    roll: ROLL, seed, levelLength: CFG.levelSeconds * CFG.baseSpeed, types: ["sidewalk"],
+    roll, seed, levelLength: CFG.levelSeconds * CFG.baseSpeed, types: ["sidewalk"],
     firstRowAt: CFG.firstRowAt, startClear: CFG.levelStartClear, endClear: CFG.levelEndClear,
     spawnZ: CFG.drawDistance, gapMin: CFG.rowGapMin, gapMax: CFG.rowGapMax, twoLaneChance: CFG.twoLaneChance,
     topSpeed: CFG.baseSpeed * CFG.topSpeedMul, reactTime: CFG.reactTime, laneTime: CFG.laneTime,
@@ -206,6 +222,8 @@ function update(dt) {
   }
   const ease = game.stumble > 0 ? 12 : CFG.speedEase;      // brake hard, recover gently
   if (game.state === "over" || game.state === "home") game.endT += dt;
+  if (game.state === "run") game.runTime += dt;            // game time, not the wall clock (see finishRun)
+  if (game.state === "title") Dice.update(dt);
   game.banner = Math.max(0, game.banner - dt);
   game.speed += (target - game.speed) * Math.min(1, dt * ease);
   game.dist += game.speed * dt;
@@ -219,7 +237,7 @@ function update(dt) {
     // the director hands out the hazard rows that are now spawnZ ahead
     for (const row of Level.update(game.speed * dt)) Peds.spawn(row.z, row.lanes, row.id);
     const lv = Level.state();
-    if (lv.home) { game.state = "home"; game.endT = 0; game.injured = 0; }
+    if (lv.home) finishRun();
     else if (lv.index !== game.level) { game.level = lv.index; game.banner = CFG.bannerTime; }
     Peds.update(dt, game.speed);
     // collide against where Hrishi actually is (runner.x), not the lane he's heading for
@@ -228,6 +246,37 @@ function update(dt) {
   } else if (game.state === "over" || game.state === "home") {
     Peds.update(dt, game.speed, false);                    // everyone stops; a thrown one still lands
   }
+}
+
+// =====================================================================
+// RUN TIME — shown on the home screen with par and the best time for that roll.
+// Measured by adding up dt, not by reading the clock: the game caps dt at 0.05 s, so on a slow
+// device it briefly runs in slow motion. Wall-clock time would punish slow phones; game time
+// is the same for everyone.
+// =====================================================================
+// Par = a clean run: every level at baseSpeed, plus the short speed-up from the title jog
+// (speed eases from 5 to baseSpeed at rate speedEase, which loses (base - 5) / speedEase metres).
+const parTime = (roll) => roll * CFG.levelSeconds + (CFG.baseSpeed - 5) / CFG.speedEase / CFG.baseSpeed;
+
+// Best times per roll live in the browser (localStorage). It can be unavailable (private mode,
+// some file:// pages), so every access is wrapped: no best time is better than a crash.
+function loadBest(roll) {
+  try { const v = parseFloat(localStorage.getItem("lgh.best.roll" + roll)); return isFinite(v) ? v : null; } catch { return null; }
+}
+function saveBest(roll, t) { try { localStorage.setItem("lgh.best.roll" + roll, t.toFixed(2)); } catch {} }
+
+function finishRun() {
+  game.state = "home"; game.endT = 0; game.injured = 0;
+  const prev = loadBest(game.roll);
+  game.newBest = prev === null || game.runTime < prev;
+  game.best = game.newBest ? game.runTime : prev;
+  if (game.newBest) saveBest(game.roll, game.runTime);
+}
+
+// 94.37 -> "1:34.4"
+function fmtTime(t) {
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return `${m}:${s < 10 ? "0" : ""}${s.toFixed(1)}`;
 }
 
 // What a bump does: Hrishi stumbles, then limps for injuredTime seconds.
@@ -389,25 +438,15 @@ function drawWorld() {
 function drawUI() {
   ctx.textAlign = "center";
   if (game.state === "title") {
-    ctx.fillStyle = "rgba(10,10,20,0.45)"; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#fff";
-    ctx.font = `800 ${Math.min(W * 0.11, 72)}px system-ui, sans-serif`;
-    ctx.fillText("LET'S GO HOME", W / 2, H * 0.4);
-    ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
-    const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
-    ctx.fillStyle = `rgba(255,255,255,${pulse})`;
-    ctx.fillText("Tap or press Space to start", W / 2, H * 0.48);
-    ctx.font = `400 ${Math.min(W * 0.04, 18)}px system-ui, sans-serif`;
-    ctx.fillStyle = "rgba(255,255,255,0.85)";
-    ctx.fillText("Hrishi is heading home.", W / 2, H * 0.44);
+    drawTitle();
   } else if (game.hintTimer > 0 && game.injured <= 0) {   // the hurt bar takes priority
     drawHintText();
   }
   if (game.state === "run") drawProgress();
   if (game.state === "run" && game.banner > 0) drawBanner();
   if (game.state === "run" && game.injured > 0) drawInjuredBar();
-  if (game.state === "over") drawEndScreen("You didn't make it home", "Two bumps in a row. Hrishi needs a moment.", progressText(), "try again");
-  if (game.state === "home") drawEndScreen("Home!", "Hrishi made it home.", `${ROLL} of ${ROLL} level${ROLL > 1 ? "s" : ""}`, "run again");
+  if (game.state === "over") drawEndScreen("You didn't make it home", ["Two bumps in a row. Hrishi needs a moment.", progressText()], "roll again");
+  if (game.state === "home") drawEndScreen("Home!", homeLines(), "roll again");
   if (game.flash > 0) {
     // red glow around the screen edges, fading out
     const a = game.flash / CFG.hitFlash, r = Math.hypot(W, H) / 2;
@@ -417,8 +456,53 @@ function drawUI() {
   }
 }
 
-// Game over and home share one screen layout: title, line, how far he got, restart prompt.
-function drawEndScreen(title, line, detail, again) {
+// Title: name, the die, and what a tap does next.
+function drawTitle() {
+  ctx.fillStyle = "rgba(10,10,20,0.45)"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#fff";
+  ctx.font = `800 ${Math.min(W * 0.11, 72)}px system-ui, sans-serif`;
+  ctx.fillText("LET'S GO HOME", W / 2, H * 0.2);
+  ctx.font = `400 ${Math.min(W * 0.04, 18)}px system-ui, sans-serif`;
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  ctx.fillText("Hrishi is heading home. Roll to see how far.", W / 2, H * 0.25);
+  const size = Math.min(W * 0.2, H * 0.11, 96);
+  Dice.draw(ctx, W / 2, H * 0.37, size);
+  const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
+  if (Dice.phase === "done") {
+    const n = Dice.face;
+    ctx.fillStyle = "#ffd166";
+    ctx.font = `800 ${Math.min(W * 0.065, 34)}px system-ui, sans-serif`;
+    ctx.fillText(`${n} level${n > 1 ? "s" : ""} to home`, W / 2, H * 0.47);
+    ctx.font = `400 ${Math.min(W * 0.038, 16)}px system-ui, sans-serif`;
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    const best = loadBest(n);
+    ctx.fillText(`Par ${fmtTime(parTime(n))}` + (best !== null ? `  ·  Your best ${fmtTime(best)}` : ""), W / 2, H * 0.505);
+    if (Dice.doneT > 0.4) {
+      ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
+      ctx.fillStyle = `rgba(255,255,255,${pulse})`;
+      ctx.fillText("Tap or press Space to start", W / 2, H * 0.56);
+    }
+  } else if (Dice.phase === "idle") {
+    ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
+    ctx.fillStyle = `rgba(255,255,255,${pulse})`;
+    ctx.fillText("Tap or press Space to roll", W / 2, H * 0.48);
+  }
+}
+
+// Home screen lines: time against par, best for this roll, bumps.
+function homeLines() {
+  const t = game.runTime, over = t - parTime(game.roll);
+  const vsPar = Math.abs(over) < 0.05 ? "right on par" : over > 0 ? `+${over.toFixed(1)} s over par` : `${over.toFixed(1)} s under par`;
+  const bumps = game.hits === 0 ? "No bumps" : `${game.hits} bump${game.hits > 1 ? "s" : ""}`;
+  return [
+    `${game.roll} level${game.roll > 1 ? "s" : ""} in ${fmtTime(t)}  ·  ${vsPar}`,
+    game.newBest ? "New best for a roll of " + game.roll + "!" : `Best for a roll of ${game.roll}: ${fmtTime(game.best)}`,
+    bumps,
+  ];
+}
+
+// Game over and home share one screen layout: title, a few lines, restart prompt.
+function drawEndScreen(title, lines, again) {
   const a = clamp((game.endT - CFG.endFadeIn) / 0.5, 0, 1);
   if (a <= 0) return;
   ctx.fillStyle = `rgba(10,10,20,${0.55 * a})`; ctx.fillRect(0, 0, W, H);
@@ -427,20 +511,19 @@ function drawEndScreen(title, line, detail, again) {
   ctx.fillText(title, W / 2, H * 0.4);
   ctx.font = `400 ${Math.min(W * 0.04, 18)}px system-ui, sans-serif`;
   ctx.fillStyle = `rgba(255,255,255,${0.85 * a})`;
-  ctx.fillText(line, W / 2, H * 0.45);
-  ctx.fillText(detail, W / 2, H * 0.48);
+  lines.forEach((line, i) => ctx.fillText(line, W / 2, H * 0.45 + i * Math.min(W * 0.055, 26)));
   if (game.endT > CFG.endInputDelay) {
     const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
     ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
     ctx.fillStyle = `rgba(255,255,255,${pulse * a})`;
-    ctx.fillText(`Tap or press Space to ${again}`, W / 2, H * 0.53);
+    ctx.fillText(`Tap or press Space to ${again}`, W / 2, H * 0.45 + lines.length * Math.min(W * 0.055, 26) + 24);
   }
 }
 
 // "Made it 1 of 3 levels" for the game-over screen: levels fully cleared.
 function progressText() {
   const done = Level.state().index;
-  return `Made it ${done} of ${ROLL} level${ROLL > 1 ? "s" : ""}`;
+  return `Made it ${done} of ${game.roll} level${game.roll > 1 ? "s" : ""}`;
 }
 
 // Top of the screen: "Level 2 / 5" and one bar segment per level, with a little house at the end.

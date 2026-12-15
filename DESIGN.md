@@ -11,6 +11,7 @@ A 3-lane browser runner with a destination. At the start you roll a die: the num
 3. Speed rises about 5% per level, capped at 1.25 times base. Later levels get harder through obstacle density and patterns; there is always one free lane.
 4. Lane changes only (3 lanes): arrow keys / A-D on desktop, swipe on phone.
 5. No score ticking up during the run; progress shows as levels cleared out of the roll (e.g. 2 / 5).
+6. At home: run time against par (a clean run: levels x 30 s) and your best for that roll, saved in the browser. Time is game time (sum of dt), so slow devices aren't punished. Bumps cost ~2 s each; from M4 the bike can beat par.
 
 ## Level types (v1)
 | Level type | Hazard | Tests |
@@ -89,6 +90,10 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Sidestep only from 1-person rows, decided while far away | Keeps a free lane and stays readable | Random sidesteps anywhere |
 | Dusk as one multiply overlay | Characters darken with the street instead of looking pasted on; one draw call | Recolouring every object |
 | Roll again after game over | The roll is part of every attempt | Keep the same roll; straight back into a run (M2.4 behaviour) |
+| Time shown only at home, not ticking during the run | Matches "no score ticking"; you can't speed up, so a live clock gives nothing to act on | Live timer on screen |
+| Par + best per roll | Times from different rolls can't be compared; par makes any roll readable | One global best time |
+| Game time, not wall clock | dt is capped at 0.05 s, so slow devices run in slow motion; wall time would punish them | performance.now() difference |
+| Result decided before the die animates | Randomness in one place; ?roll=N can force it; the tumble is only theatre | Result read from the animation |
 | Pedestrians as simple clipart, not Hrishi's rig | Many on screen, seen briefly, need to read clearly | Reusing the IK skeleton |
 | Character first, then game (plan B) | A decent runner with a game beats a perfect runner with nothing to do | Full animation-state system first |
 
@@ -101,13 +106,15 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
   - [x] M2.4 Game over and restart: Hrishi slows to a stop and stands, pedestrians freeze, screen fades in; tap restarts straight into a run
 - [ ] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change
   - [x] M3.1 Levels: js/level.js owns the level list, row patterns, free-lane and reaction-time rules; progress HUD, level banner, breaks, placeholder home screen; dev roll via ?roll=N
-  - [ ] M3.2 Dice: roll screen; after game over you roll again
+  - [x] M3.2 Dice: roll on the title screen (js/dice.js); after game over or home you roll again; run time, par and best per roll on the home screen
   - [ ] M3.3 Construction: fixed barriers (js/barriers.js), levels alternate
   - [ ] M3.4 Difficulty: speed +5%/level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping from level 3
   - [ ] M3.5 Sky: afternoon -> sunset -> dusk via one multiply overlay; lit windows and streetlights
 - [ ] M4 Bike: pickup, speed boost, police chase
+  - Later: medals against par (gold = under par, only possible with the bike; silver = clean; bronze = home)
 - [ ] M5 Home: coins, quote, generated homecoming tune
 - [ ] M6 Polish and deploy: shareable link, phone test
+  - Later: daily challenge (seed from the date: same roll and street for everyone) with a Wordle-style share line
 
 ## Working style
 Hrishi is the product owner and co-developer. Teach while building: explain architecture, trade-offs and implementation choices. Small milestones, each working before the next. Challenge weak or overcomplicated ideas. Meaningful Git commits; keep this file and the README updated.
