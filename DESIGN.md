@@ -173,7 +173,7 @@ Things arrive in order, so each gets its moment: the screen fades in (0.7 s), th
   - [x] M5.3 Coins and quote: coins counting up, saved total on the title, our own quotes, home screen rearranged
 - [ ] M6 Polish and deploy: shareable link, phone test, arriving home
   - [x] M6.1 Phone ready: touch-aware wording, full visible height (100dvh), safe areas for notches, pause when hidden (sound off, tap to carry on), ?fps=1 counter, tab icon drawn in code
-  - [ ] M6.2 Deploy: GitHub Pages from main, play link in the README, phone test checklist
+  - [x] M6.2 Deploy: GitHub Pages from main (https://hrishirajsonar.github.io/lets-go-home/), play link in the README, phone test checklist (docs/phone-test.md)
   - [ ] M6.3 Arriving home: the road ends at Hrishi's house; he walks to the door, it opens with warm light, then the home screen
   - [ ] M6.4 Fixes from the phone test
 - [ ] M7 Daily challenge: seed from the date (same roll and street for everyone), Wordle-style share line

@@ -2,6 +2,8 @@
 
 A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
+**Play: https://hrishirajsonar.github.io/lets-go-home/** (phone or computer; every push to `main` updates it)
+
 ## How to play
 - Tap (or press Space) to roll the die: that's how many levels stand between Hrishi and home.
 - Swipe left or right (or use the arrow keys / A and D) to change lanes. Dodge pedestrians on the sidewalk levels and barriers in the construction zones.
@@ -11,6 +13,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 - M mutes; P or Esc pauses. The game also pauses by itself if you switch apps.
 
 - Design notes: [DESIGN.md](DESIGN.md) (original doc on claude.ai: https://claude.ai/artifact/M9rV6cimqjdxadvc5FRvNz)
+- Phone test checklist: [docs/phone-test.md](docs/phone-test.md)
 - Run locally: open `index.html` in a browser, or serve the folder with `python -m http.server 8123`. No build step, no dependencies.
 - Dev: `index.html?roll=5` makes the die always land on 5; `?tod=0.7` freezes the time of day (0 afternoon, 1 dusk); `?fps=1` shows frames per second and ms of work per frame (for testing on a phone).
 
@@ -82,6 +85,6 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M5.3 Coins and quote: 10 x roll x medal multiplier, counting up with ticks, total saved and shown on the title; a quote that doesn't repeat within 5 runs; home screen rearranged
 - [ ] M6 Polish and deploy
   - [x] M6.1 Phone ready: touch wording, full height (dvh), safe areas, pause when hidden, `?fps=1`, tab icon drawn in code
-  - [ ] M6.2 Deploy on GitHub Pages; phone test
+  - [x] M6.2 Deployed on GitHub Pages; phone test checklist in docs/phone-test.md
   - [ ] M6.3 Arriving home: the road ends at Hrishi's house
   - [ ] M6.4 Fixes from the phone test
