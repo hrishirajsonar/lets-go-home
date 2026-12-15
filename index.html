@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Let's Go Home</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0d14; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+"use strict";
+
+// =====================================================================
+// CONFIG — every tunable number lives here. World units ≈ metres.
+// =====================================================================
+const CFG = {
+  laneWidth: 2.2,
+  sidewalk: 2.2,
+  playerZ: 4,          // how far in front of the camera the runner stands
+  drawDistance: 90,    // how far ahead we draw
+  baseSpeed: 14,       // world units per second
+  laneLerp: 14,        // how snappy lane changes feel (higher = snappier)
+  dashLen: 3, dashGap: 4,
+  buildingSeg: 8,      // one building every N units
+  poleGap: 14,         // one streetlight every N units
+};
+const ROAD_HALF = CFG.laneWidth * 1.5;          // 3 lanes, centred on x = 0
+const WALL_X = ROAD_HALF + CFG.sidewalk;        // where buildings start
+
+// Afternoon palette (M3 will interpolate this toward sunset and dusk)
+const PAL = {
+  skyTop: [70, 140, 222], skyBot: [255, 204, 160], fog: [244, 196, 168],
+  road: [64, 66, 76], roadAlt: [58, 60, 70], line: [242, 236, 220],
+  walk: [182, 172, 160], walkAlt: [168, 158, 146], curb: [220, 210, 196],
+  window: [70, 82, 104], sun: [255, 236, 190],
+  buildings: [[204,124,98],[150,162,184],[226,192,142],[122,134,156],[202,160,172],[170,192,172]],
+};
+
+// =====================================================================
+// STATE
+// =====================================================================
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
+
+const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0 };
+const runner = { lane: 0, x: 0 };
+
+// =====================================================================
+// PROJECTION — turns a 3D world point into a 2D screen point.
+// Objects twice as far away are drawn half as big: scale = focal / z.
+// =====================================================================
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  horizon = H * (W < H ? 0.30 : 0.36);
+  // pick focal so the road fills most of the screen width at the runner
+  focal = Math.min(W * 0.95, H * 0.75) * CFG.playerZ / (ROAD_HALF * 2);
+  // pick camera height so the runner's feet sit near the bottom
+  camH = (H * 0.86 - horizon) * CFG.playerZ / focal;
+}
+window.addEventListener("resize", resize);
+resize();
+
+const camX = () => runner.x * 0.6;   // camera drifts with the runner
+
+function project(x, y, z) {
+  const s = focal / z;
+  return { x: W / 2 + (x - camX()) * s, y: horizon + (camH - y) * s, s };
+}
+
+// =====================================================================
+// SMALL HELPERS
+// =====================================================================
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mix = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
+const rgb = (c) => `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
+const shade = (c, k) => [c[0]*k, c[1]*k, c[2]*k];
+// distant things fade into the haze
+const fogged = (c, z) => rgb(mix(c, PAL.fog, clamp((z - 12) / (CFG.drawDistance - 12), 0, 1) * 0.85));
+// deterministic "random" so building #57 always looks the same
+const rand = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+function poly(points3d, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  points3d.forEach(([x, y, z], i) => {
+    const p = project(x, y, z);
+    i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+  });
+  ctx.closePath();
+  ctx.fill();
+}
+// a flat strip lying on the ground
+const groundStrip = (x1, x2, zA, zB, color) =>
+  poly([[x1, 0, zA], [x2, 0, zA], [x2, 0, zB], [x1, 0, zB]], color);
+
+// =====================================================================
+// INPUT — keys on desktop, swipes on phone
+// =====================================================================
+function moveLane(dir) {
+  if (game.state !== "run") return;
+  runner.lane = clamp(runner.lane + dir, -1, 1);
+}
+function start() {
+  if (game.state === "title") { game.state = "run"; game.hintTimer = 4; }
+}
+window.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") moveLane(-1);
+  else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") moveLane(1);
+  else if (e.key === " " || e.key === "Enter") start();
+});
+let touch0 = null;
+canvas.addEventListener("touchstart", (e) => { const t = e.changedTouches[0]; touch0 = { x: t.clientX, y: t.clientY }; e.preventDefault(); }, { passive: false });
+canvas.addEventListener("touchend", (e) => {
+  if (!touch0) return;
+  const t = e.changedTouches[0], dx = t.clientX - touch0.x, dy = t.clientY - touch0.y;
+  if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) moveLane(Math.sign(dx));
+  else start();
+  touch0 = null;
+}, { passive: false });
+canvas.addEventListener("mousedown", start);
+
+// =====================================================================
+// UPDATE — move the world forward by dt seconds
+// =====================================================================
+function update(dt) {
+  game.time += dt;
+  game.speed = game.state === "run" ? CFG.baseSpeed : 5;   // title screen jogs slowly
+  game.dist += game.speed * dt;
+  game.hintTimer = Math.max(0, game.hintTimer - dt);
+  // ease toward the target lane instead of teleporting
+  const targetX = runner.lane * CFG.laneWidth;
+  runner.x += (targetX - runner.x) * Math.min(1, dt * CFG.laneLerp);
+}
+
+// =====================================================================
+// RENDER
+// =====================================================================
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, 0, horizon);
+  g.addColorStop(0, rgb(PAL.skyTop)); g.addColorStop(1, rgb(PAL.skyBot));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, horizon + 2);
+  // sun with glow
+  const sx = W * 0.7 - camX() * 4, sy = horizon - H * 0.09, r = Math.min(W, H) * 0.06;
+  const glow = ctx.createRadialGradient(sx, sy, r * 0.5, sx, sy, r * 4);
+  glow.addColorStop(0, "rgba(255,236,190,0.55)"); glow.addColorStop(1, "rgba(255,236,190,0)");
+  ctx.fillStyle = glow; ctx.fillRect(sx - r * 4, sy - r * 4, r * 8, r * 8);
+  ctx.fillStyle = rgb(PAL.sun); ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+  // far skyline silhouette, moves slightly for parallax
+  const off = camX() * 10;
+  ctx.fillStyle = rgb(mix(PAL.skyBot, [120, 110, 140], 0.45));
+  for (let i = -2; i < W / 26 + 2; i++) {
+    const h = (0.03 + rand(i) * 0.07) * H;
+    ctx.fillRect(i * 26 - off, horizon - h, 24, h + 2);
+  }
+}
+
+function drawGround() {
+  const far = CFG.drawDistance, near = 0.8;
+  // ground under everything (in case anything peeks through)
+  ctx.fillStyle = rgb(PAL.walk); ctx.fillRect(0, horizon, W, H - horizon);
+  // sidewalk and road, with alternating bands so speed is visible
+  const band = 3, off = game.dist % (band * 2);
+  for (let z = far - ((far + off) % (band * 2)); z > near - band * 2; z -= band) {
+    const zA = Math.max(z, near), zB = Math.min(z + band, far);
+    if (zB <= zA) continue;
+    const alt = Math.floor((z + game.dist) / band) % 2 === 0;
+    for (const side of [-1, 1]) {
+      groundStrip(side * ROAD_HALF, side * WALL_X, zA, zB, alt ? rgb(PAL.walk) : rgb(PAL.walkAlt));
+    }
+    groundStrip(-ROAD_HALF, ROAD_HALF, zA, zB, alt ? rgb(PAL.road) : rgb(PAL.roadAlt));
+  }
+  // curbs
+  for (const side of [-1, 1]) {
+    const x = side * ROAD_HALF;
+    groundStrip(x - 0.12, x + 0.12, near, far, rgb(PAL.curb));
+  }
+  // dashed lane lines, moving toward the camera
+  const period = CFG.dashLen + CFG.dashGap, doff = game.dist % period;
+  for (let z = period - doff; z < far; z += period) {
+    for (const lx of [-CFG.laneWidth / 2, CFG.laneWidth / 2]) {
+      groundStrip(lx - 0.08, lx + 0.08, Math.max(z, near), z + CFG.dashLen, rgb(PAL.line));
+    }
+  }
+  // haze where the road meets the sky
+  const g = ctx.createLinearGradient(0, horizon, 0, horizon + H * 0.14);
+  g.addColorStop(0, `rgba(${PAL.fog.join(",")},0.95)`); g.addColorStop(1, `rgba(${PAL.fog.join(",")},0)`);
+  ctx.fillStyle = g; ctx.fillRect(0, horizon, W, H * 0.14);
+}
+
+function drawBuilding(b) {
+  const e = b.side * WALL_X, zs = Math.max(b.z0, 1), ze = b.z1, zm = (zs + ze) / 2;
+  if (ze - zs < 0.3) return;
+  // wall facing the road
+  poly([[e, 0, zs], [e, b.h, zs], [e, b.h, ze], [e, 0, ze]], fogged(shade(b.color, 0.8), zm));
+  // individual windows; skipped when far away (too small to see)
+  if (zm < 45) {
+    const winColor = fogged(PAL.window, zm);
+    const startZ = b.z0 + 0.6;
+    for (let f = 1.2; f < b.h - 0.8; f += 2.4) {
+      for (let wz = startZ; wz + 1.1 < b.z1 - 0.4; wz += 2) {
+        if (wz < 1) continue;
+        poly([[e, f, wz], [e, f + 1, wz], [e, f + 1, wz + 1.1], [e, f, wz + 1.1]], winColor);
+      }
+    }
+  }
+  // front face, toward the camera
+  if (b.z0 >= 1) {
+    const depth = 12;
+    poly([[e, 0, b.z0], [e, b.h, b.z0], [e + b.side * depth, b.h, b.z0], [e + b.side * depth, 0, b.z0]], fogged(b.color, b.z0));
+    for (let f = 1.2; f < b.h - 0.8; f += 2.4) {
+      for (let c = 0.8; c < depth - 1; c += 2.2) {
+        const x1 = e + b.side * c, x2 = e + b.side * (c + 1.2);
+        poly([[x1, f, b.z0], [x1, f + 1, b.z0], [x2, f + 1, b.z0], [x2, f, b.z0]], fogged(PAL.window, b.z0));
+      }
+    }
+  }
+}
+
+function drawPole(p) {
+  const x = p.side * (ROAD_HALF + 0.35);
+  const base = project(x, 0, p.z), top = project(x, 5.2, p.z), arm = project(x - p.side * 1.1, 5.2, p.z);
+  ctx.strokeStyle = fogged([60, 62, 70], p.z);
+  ctx.lineWidth = Math.max(1, 0.14 * base.s); ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(top.x, top.y); ctx.lineTo(arm.x, arm.y); ctx.stroke();
+  ctx.fillStyle = fogged([250, 240, 210], p.z);
+  ctx.fillRect(arm.x - 0.25 * base.s, arm.y, 0.5 * base.s, 0.12 * base.s);
+}
+
+// The runner, seen from behind: hoodie, backpack, jeans. Drawn in code, no images.
+function drawRunner() {
+  const p = project(runner.x, 0, CFG.playerZ), s = p.s;
+  const phase = game.dist * 0.95, swing = Math.sin(phase);
+  const bob = Math.abs(Math.sin(phase)) * 0.06 * s;
+  const lean = (runner.lane * CFG.laneWidth - runner.x) * 0.12;   // lean into lane changes
+
+  ctx.fillStyle = "rgba(0,0,0,0.28)";
+  ctx.beginPath(); ctx.ellipse(p.x, p.y, 0.42 * s, 0.11 * s, 0, 0, Math.PI * 2); ctx.fill();
+
+  ctx.save();
+  ctx.translate(p.x, p.y - bob);
+  ctx.rotate(lean);
+  ctx.lineCap = "round";
+
+  // legs: the lifted foot rises and tucks up
+  const leg = (dx, k) => {
+    const lift = Math.max(0, k);
+    ctx.strokeStyle = "#2d3a5c"; ctx.lineWidth = 0.2 * s;
+    ctx.beginPath(); ctx.moveTo(dx * s, -0.85 * s); ctx.lineTo(dx * s, -(0.1 + lift * 0.3) * s); ctx.stroke();
+    ctx.fillStyle = "#f4f4f4";
+    ctx.beginPath(); ctx.ellipse(dx * s, -(0.06 + lift * 0.3) * s, 0.11 * s, 0.07 * s, 0, 0, Math.PI * 2); ctx.fill();
+  };
+  leg(-0.13, swing); leg(0.13, -swing);
+
+  // arms swing opposite to legs
+  const arm = (dx, k) => {
+    ctx.strokeStyle = "#e0703a"; ctx.lineWidth = 0.14 * s;
+    ctx.beginPath(); ctx.moveTo(dx * 0.85 * s, -1.38 * s); ctx.lineTo(dx * s, -(0.98 - k * 0.14) * s); ctx.stroke();
+  };
+  arm(-0.36, -swing); arm(0.36, swing);
+
+  // hoodie torso
+  ctx.fillStyle = "#f07a3e";
+  ctx.beginPath(); ctx.roundRect(-0.29 * s, -1.47 * s, 0.58 * s, 0.68 * s, 0.12 * s); ctx.fill();
+  // backpack
+  ctx.fillStyle = "#3b6e8f";
+  ctx.beginPath(); ctx.roundRect(-0.2 * s, -1.4 * s, 0.4 * s, 0.46 * s, 0.08 * s); ctx.fill();
+  ctx.fillStyle = "#2c5470"; ctx.fillRect(-0.14 * s, -1.12 * s, 0.28 * s, 0.05 * s);
+  // head + hair
+  ctx.fillStyle = "#c98d63";
+  ctx.beginPath(); ctx.arc(0, -1.62 * s, 0.16 * s, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#231a14";
+  ctx.beginPath(); ctx.arc(0, -1.65 * s, 0.165 * s, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
+  ctx.restore();
+}
+
+// Painter's algorithm: collect everything, draw farthest first so near things cover far things.
+function drawWorld() {
+  const list = [];
+  const far = CFG.drawDistance;
+
+  const seg = CFG.buildingSeg, first = Math.floor(game.dist / seg);
+  for (let i = first; i <= first + Math.ceil(far / seg); i++) {
+    for (const side of [-1, 1]) {
+      const id = i * 2 + (side > 0 ? 1 : 0), r = rand(id);
+      const z0 = i * seg - game.dist, z1 = z0 + seg * (0.7 + rand(id + 9) * 0.25);
+      if (z1 < 1 || z0 > far) continue;
+      list.push({ z: z1, draw: drawBuilding, side, z0, z1: Math.min(z1, far), h: 5 + r * 14, color: PAL.buildings[Math.floor(rand(id + 3) * PAL.buildings.length)] });
+    }
+  }
+  const pg = CFG.poleGap, pfirst = Math.floor(game.dist / pg);
+  for (let i = pfirst; i <= pfirst + Math.ceil(far / pg); i++) {
+    const z = i * pg - game.dist + pg * 0.5;
+    if (z < 1.2 || z > far) continue;
+    for (const side of [-1, 1]) list.push({ z, draw: drawPole, side });
+  }
+  list.push({ z: CFG.playerZ, draw: drawRunner });
+
+  list.sort((a, b) => b.z - a.z);
+  for (const item of list) item.draw(item);
+}
+
+function drawUI() {
+  ctx.textAlign = "center";
+  if (game.state === "title") {
+    ctx.fillStyle = "rgba(10,10,20,0.45)"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#fff";
+    ctx.font = `800 ${Math.min(W * 0.11, 72)}px system-ui, sans-serif`;
+    ctx.fillText("LET'S GO HOME", W / 2, H * 0.4);
+    ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
+    const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
+    ctx.fillStyle = `rgba(255,255,255,${pulse})`;
+    ctx.fillText("Tap or press Space to start", W / 2, H * 0.48);
+  } else if (game.hintTimer > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(1, game.hintTimer)})`;
+    ctx.font = `600 ${Math.min(W * 0.045, 20)}px system-ui, sans-serif`;
+    ctx.fillText("← → or swipe to change lanes", W / 2, H * 0.12);
+  }
+}
+
+function render() {
+  drawSky();
+  drawGround();
+  drawWorld();
+  drawUI();
+}
+
+// =====================================================================
+// GAME LOOP — runs ~60 times a second. dt keeps speed the same on fast and slow devices.
+// =====================================================================
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
