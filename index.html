@@ -26,6 +26,7 @@
 <script src="js/audio.js"></script>
 <script src="js/tune.js"></script>
 <script src="js/quotes.js"></script>
+<script src="js/daily.js"></script>
 <script src="js/hrishi.js"></script>
 <script src="js/pedestrians.js"></script>
 <script src="js/barriers.js"></script>
@@ -141,7 +142,9 @@ const SHOW_FPS = new URLSearchParams(location.search).has("fps");
 const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, stumble: 0, endT: 0,
                danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt", medal: 0, newMedal: false, stung: false, tuned: false,
                coins: 0, coinTotal: 0, coinShown: 0, lastTick: 0, quote: "",
-               paused: false, houseAt: Infinity, arrive: null, diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
+               paused: false, houseAt: Infinity, arrive: null,
+               mode: "free", daily: null,   // "free" (random roll and street) or "daily"; daily = { key, n, roll, seed }
+               diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
                level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false, tod: 0,
                ride: 0, bikeUsed: false };          // ride = metres of bike ride left
 const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zone" };
@@ -150,6 +153,11 @@ const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zon
 const FORCED_ROLL = Math.min(6, Math.max(0, Math.round(+new URLSearchParams(location.search).get("roll")) || 0));   // 0 = random
 // dev shortcut: index.html?tod=0.7 freezes the time of day (0 afternoon .. 1 dusk)
 const FORCED_TOD = new URLSearchParams(location.search).has("tod") ? Math.min(1, Math.max(0, +new URLSearchParams(location.search).get("tod") || 0)) : -1;
+// DAILY (M7.1): index.html?daily opens today's daily; ?date=2026-12-20 plays any day's (dev)
+const URLQ = new URLSearchParams(location.search);
+const DAILY_DATE = Daily.valid(URLQ.get("date")) ? URLQ.get("date") : null;
+if (URLQ.has("daily") || DAILY_DATE) game.mode = "daily";   // a shared link lands on today's daily
+const dailyNow = () => Daily.forDate(DAILY_DATE || Daily.dateKey());   // read at each roll: the page may stay open past midnight
 const runner = { lane: 0, x: 0, z: CFG.playerZ };   // z only changes when he walks into the house
 
 // =====================================================================
@@ -225,11 +233,36 @@ function moveLane(dir) {
 function start() {
   if (game.paused) { setPaused(false); return; }          // a tap while paused just carries on
   if (game.state === "title") {
-    if (Dice.phase === "idle") Dice.roll(FORCED_ROLL || 1 + Math.floor(Math.random() * 6));   // the result is decided now
-    else if (Dice.phase === "done" && Dice.doneT > 0.4) newRun(Dice.face);
+    if (Dice.phase === "idle") rollDie();
+    else if (Dice.phase === "done" && Dice.doneT > 0.4) newRun(Dice.face, game.mode === "daily" ? game.daily.seed : undefined);
   } else if ((game.state === "over" || game.state === "home") && game.endT > CFG.endInputDelay) {
     toTitle();
   }
+}
+
+// The result is decided now; the tumble is theatre. A daily lands on the day's roll.
+function rollDie() {
+  if (game.mode === "daily") { game.daily = dailyNow(); Dice.roll(game.daily.roll); }
+  else Dice.roll(FORCED_ROLL || 1 + Math.floor(Math.random() * 6));
+}
+// The mode button on the title (or D / F): switch to the daily or back to a free roll, and roll.
+function pickMode(mode) {
+  if (game.state !== "title" || Dice.phase !== "idle") return;
+  game.mode = mode;
+  rollDie();
+}
+function modeButton() {
+  const label = game.mode === "daily" ? "Free roll instead" : `Daily #${dailyNow().n}: same street for everyone`;
+  ctx.font = `600 ${Math.min(W * 0.038, 16)}px system-ui, sans-serif`;
+  const w = ctx.measureText(label).width + 36, h = Math.min(W * 0.038, 16) + 22;
+  return { x: W / 2 - w / 2, y: H * 0.56, w, h, label };
+}
+function onModeButton(x, y) {
+  if (game.state !== "title" || Dice.phase !== "idle") return false;
+  const b = modeButton(), pad = 6;
+  if (x < b.x - pad || x > b.x + b.w + pad || y < b.y - pad || y > b.y + b.h + pad) return false;
+  pickMode(game.mode === "daily" ? "free" : "daily");
+  return true;
 }
 
 let stopTune = () => {};
@@ -243,15 +276,14 @@ function toTitle() {
 }
 
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
-function newRun(roll) {
+function newRun(roll, seed = (Math.random() * 1e9) | 0) {
   Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt", stung: false, tuned: false, coins: 0, coinShown: 0, paused: false,
-                        level: -1, banner: 0, roll, runTime: 0, best: null, newBest: false, ride: 0, bikeUsed: false });
+                        level: -1, banner: 0, roll, runTime: 0, isDaily: game.mode === "daily", best: null, newBest: false, ride: 0, bikeUsed: false });
   game.runs++;
   runner.lane = 0; runner.x = 0; runner.z = CFG.playerZ;
   // the house: houseGap past the end of the route (the route starts where the road is now)
   game.houseAt = game.dist + CFG.levelSeconds * CFG.baseSpeed * roll + CFG.houseGap;
   game.arrive = null;
-  const seed = (Math.random() * 1e9) | 0;
   Level.start({
     roll, seed, levelLength: CFG.levelSeconds * CFG.baseSpeed, types: CFG.levelTypes,
     firstRowAt: CFG.firstRowAt, startClear: CFG.levelStartClear, endClear: CFG.levelEndClear,
@@ -272,6 +304,8 @@ window.addEventListener("keydown", (e) => {
   Sound.unlock();
   if (e.key === "m" || e.key === "M") Sound.toggleMute();
   else if (e.key === "p" || e.key === "P" || e.key === "Escape") { if (game.state === "run") setPaused(!game.paused); }
+  else if (game.state === "title" && (e.key === "d" || e.key === "D")) pickMode("daily");
+  else if (game.state === "title" && (e.key === "f" || e.key === "F")) pickMode("free");
   else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") moveLane(-1);
   else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") moveLane(1);
   else if (e.key === " " || e.key === "Enter") start();
@@ -283,12 +317,12 @@ canvas.addEventListener("touchend", (e) => {
   Sound.unlock();
   const t = e.changedTouches[0], dx = t.clientX - touch0.x, dy = t.clientY - touch0.y;
   if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) moveLane(Math.sign(dx));
-  else if (!onMuteButton(t.clientX, t.clientY)) start();
+  else if (!onMuteButton(t.clientX, t.clientY) && !onModeButton(t.clientX, t.clientY)) start();
   touch0 = null;
 }, { passive: false });
 canvas.addEventListener("mousedown", (e) => {
   Sound.unlock();
-  if (!onMuteButton(e.clientX, e.clientY)) start();
+  if (!onMuteButton(e.clientX, e.clientY) && !onModeButton(e.clientX, e.clientY)) start();
 });
 // PAUSE: a run pauses when the page is hidden (another app, another tab, the phone locked):
 // the world stops, sound stops, and it waits for a tap. Other screens just go quiet while
@@ -528,14 +562,16 @@ function startTune() {
 function finishRun() {
   startArrive();                                          // walk in first; the home screen comes after
   game.endT = 0; game.danger = 0;
-  const prev = loadBest(game.roll);
-  game.newBest = prev === null || game.runTime < prev;
-  game.best = game.newBest ? game.runTime : prev;
-  if (game.newBest) saveBest(game.roll, game.runTime);
   game.medal = medalFor(game.runTime, game.hits, game.roll);
-  const prevMedal = loadMedal(game.roll);
-  game.newMedal = game.medal > prevMedal;
-  if (game.newMedal) saveMedal(game.roll, game.medal);
+  if (!game.isDaily) {                                     // free-play records per roll; the daily keeps its own (M7.2)
+    const prev = loadBest(game.roll);
+    game.newBest = prev === null || game.runTime < prev;
+    game.best = game.newBest ? game.runTime : prev;
+    if (game.newBest) saveBest(game.roll, game.runTime);
+    const prevMedal = loadMedal(game.roll);
+    game.newMedal = game.medal > prevMedal;
+    if (game.newMedal) saveMedal(game.roll, game.medal);
+  }
   game.coins = coinsFor(game.roll, game.medal);
   game.coinTotal = loadCoins() + game.coins;
   saveCoins(game.coinTotal);
@@ -918,7 +954,7 @@ function drawTitle() {
   ctx.fillText("LET'S GO HOME", W / 2, H * 0.2);
   ctx.font = `400 ${Math.min(W * 0.04, 18)}px system-ui, sans-serif`;
   ctx.fillStyle = "rgba(255,255,255,0.85)";
-  ctx.fillText("Hrishi is heading home. Roll to see how far.", W / 2, H * 0.25);
+  ctx.fillText(game.mode === "daily" ? `Daily #${dailyNow().n}: today's street, the same for everyone.` : "Hrishi is heading home. Roll to see how far.", W / 2, H * 0.25);
   const size = Math.min(W * 0.2, H * 0.11, 96);
   Dice.draw(ctx, W / 2, H * 0.37, size);
   const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
@@ -929,8 +965,8 @@ function drawTitle() {
     ctx.fillText(`${n} level${n > 1 ? "s" : ""} to home`, W / 2, H * 0.47);
     ctx.font = `400 ${Math.min(W * 0.038, 16)}px system-ui, sans-serif`;
     ctx.fillStyle = "rgba(255,255,255,0.85)";
-    const best = loadBest(n), medal = loadMedal(n);
-    ctx.fillText(`Par ${fmtTime(parTime(n))}` + (best !== null ? `  ·  Your best ${fmtTime(best)}` : ""), W / 2, H * 0.505);
+    const daily = game.mode === "daily", best = daily ? null : loadBest(n), medal = daily ? 0 : loadMedal(n);
+    ctx.fillText((daily ? `Daily #${game.daily.n}  ·  ` : "") + `Par ${fmtTime(parTime(n))}` + (best !== null ? `  ·  Your best ${fmtTime(best)}` : ""), W / 2, H * 0.505);
     const line = Math.min(W * 0.055, 26);
     if (medal) {                                           // best medal for this roll, with its icon
       const label = `Best medal: ${MEDALS[medal].name}`, tw = ctx.measureText(label).width, r = Math.min(W * 0.022, 10);
@@ -945,7 +981,17 @@ function drawTitle() {
   } else if (Dice.phase === "idle") {
     ctx.font = `500 ${Math.min(W * 0.045, 22)}px system-ui, sans-serif`;
     ctx.fillStyle = `rgba(255,255,255,${pulse})`;
-    ctx.fillText(promptText("roll"), W / 2, H * 0.48);
+    ctx.fillText(promptText(game.mode === "daily" ? "roll today's daily" : "roll"), W / 2, H * 0.48);
+    // the other mode, as a button (D / F on a keyboard)
+    const b = modeButton();
+    ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.h / 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.fillText(b.label, W / 2, b.y + b.h / 2 + Math.min(W * 0.038, 16) * 0.36);
+    if (!TOUCH) {
+      ctx.font = `400 ${Math.min(W * 0.032, 13)}px system-ui, sans-serif`; ctx.fillStyle = "rgba(255,255,255,0.6)";
+      ctx.fillText(game.mode === "daily" ? "or press F" : "or press D", W / 2, b.y + b.h + 20);
+    }
   }
 }
 
@@ -1029,7 +1075,8 @@ function homeLines() {
   return [
     `${m.name} medal: ${m.how}` + (game.newMedal ? "  ·  new best medal!" : ""),
     `${game.roll} level${game.roll > 1 ? "s" : ""} in ${fmtTime(t)}  ·  ${vsPar}`,
-    game.newBest ? "New best for a roll of " + game.roll + "!" : `Best for a roll of ${game.roll}: ${fmtTime(game.best)}`,
+    game.isDaily ? `Daily #${game.daily.n}  ·  ${game.daily.key}`
+      : game.newBest ? "New best for a roll of " + game.roll + "!" : `Best for a roll of ${game.roll}: ${fmtTime(game.best)}`,
     bumps + (m.next ? `  ·  ${m.next}` : ""),
   ];
 }
@@ -1093,7 +1140,7 @@ function drawProgress() {
   const w = Math.min(W * 0.62, 320), x = (W - w) / 2 - 10, gap = 4, h = 7;
   ctx.fillStyle = "#fff"; ctx.font = `700 ${Math.min(W * 0.038, 15)}px system-ui, sans-serif`;
   ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 4;
-  ctx.fillText(`Level ${lv.index + 1} / ${lv.count}`, W / 2, y + 12);
+  ctx.fillText((game.isDaily ? `Daily #${game.daily.n}  ·  ` : "") + `Level ${lv.index + 1} / ${lv.count}`, W / 2, y + 12);
   ctx.shadowBlur = 0;
   const seg = (w - gap * (lv.count - 1)) / lv.count, by = y + 20;
   for (let i = 0; i < lv.count; i++) {

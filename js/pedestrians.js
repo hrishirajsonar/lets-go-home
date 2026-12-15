@@ -133,7 +133,9 @@ const Peds = (() => {
       if (Math.abs(p.x - x) > halfWidth + PED_HALF) continue;
       if (p.z > z + depth || p.prevZ < z - depth) continue;
       p.hit = true;
-      p.dir = p.x === x ? (rnd() < 0.5 ? -1 : 1) : Math.sign(p.x - x);   // pushed away from Hrishi
+      // Bump effects use Math.random, not rnd(): rnd() builds the street, and drawing from it
+      // here would change every pedestrian after a bump (the daily street must be the same for all)
+      p.dir = p.x === x ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(p.x - x);   // pushed away from Hrishi
       p.vx = p.dir * OPT.flySide;
       // Aim at the camera. The camera looks down from aimY metres, so something only rises
       // on screen once it is higher than the camera. Pick the upward speed that puts the

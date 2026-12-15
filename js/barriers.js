@@ -78,10 +78,11 @@ const Barriers = (() => {
       if (Math.abs(b.x - x) > halfWidth + HALF[b.kind]) continue;
       if (b.z > z + depth || b.prevZ < z - depth) continue;
       b.hit = true; b.knock = 0;
-      b.dir = b.x === x ? (rnd() < 0.5 ? -1 : 1) : Math.sign(b.x - x);   // away from Hrishi
+      // Math.random, not rnd(): rnd() builds the street, and a bump mustn't change what comes later
+      b.dir = b.x === x ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(b.x - x);   // away from Hrishi
       if (b.cones) for (const c of b.cones) {
         const away = Math.sign(c.x - (x - b.x)) || b.dir;               // each cone flies away from where he hit
-        c.vx = away * (1.5 + rnd() * 2); c.vy = 2.5 + rnd() * 2; c.spin = away * (6 + rnd() * 6);
+        c.vx = away * (1.5 + Math.random() * 2); c.vy = 2.5 + Math.random() * 2; c.spin = away * (6 + Math.random() * 6);
       }
       return b;
     }

@@ -58,6 +58,13 @@ Coins: 10 x roll x medal multiplier (bronze 1, silver 1.5, gold 2), only for rea
 - The camera is fixed, so from there he walks on by himself at 1.8 m/s (`runner.z` grows) while the door swings open (latch click; the tune starts) and warm light spills onto the road. The doorway is a real hole in the wall: once he's through, he's drawn behind the front, so the frame and then the closing door (soft thud) hide him. Then the home screen fades in over the house.
 - `houseGap`, `doorStop` and `walkSpeed` are in CFG.
 
+## Daily challenge (`js/daily.js`, M7)
+- One roll and one street per day, the same for everyone; play it as often as you like. Daily #1 is 2026-12-15; the day is the player's LOCAL date (like Wordle: everyone's new daily arrives at their own midnight).
+- The date is hashed (FNV-1a plus a final mix) into a roll (uniform 1-6) and, separately, a street seed. The run is the ordinary game started with that seed: the director and the hazard modules use seeded generators and place things by route distance, never by time, so the frame rate can't change the street.
+- Bump effects (which way a pedestrian or barrier is knocked, how cones scatter) use `Math.random`, not the street's generator: drawing from it during a bump changed every hazard after the first bump, so two players' streets drifted apart. `tools/daily-check.js` caught it and now guards it.
+- On the title a button offers the other mode ("Daily #N: same street for everyone" / "Free roll instead"; D and F on a keyboard); tapping anywhere else rolls in the current mode, which stays chosen for the next roll, so retrying the daily is one tap. `?daily` opens the title in daily mode (the link people will share); `?date=YYYY-MM-DD` plays any day.
+- A daily run doesn't touch the free-play bests and medals per roll: those are on a different street every time, so the two can't be compared. The daily keeps its own record (M7.2).
+
 ## Home screen (M5.3)
 Things arrive in order, so each gets its moment: the tune has started as the door opened (M6.3); the screen fades in (0.7 s), the medal pops (1.0 s), coins count up with a tick (1.4-2.3 s, at most one tick per 45 ms), the quote fades in (2.4 s). Under them: the medal line, time against par, best for the roll, bumps and the next medal to aim for. The coin total shows top left on the title screen. Quotes come from `js/quotes.js` (our own lines), never one of the last 5 shown.
 
@@ -118,6 +125,11 @@ Things arrive in order, so each gets its moment: the tune has started as the doo
 | Arrival: street stops, then Hrishi walks in on his own | The camera is fixed and he always stands 4 m in front of it; scrolling the world into the door would fly the camera into the house | Scrolling the world all the way to the door |
 | Doorway as a real hole in the wall; draw order hides him | The painter's algorithm already sorts by depth, so walking through the door and the door closing need no special cases | Fading him out (overlapping parts show through a half-transparent figure) |
 | Run time stops at the end of the route | The arrival is a reward, not part of the race; par stays unchanged | Timing until the door closes |
+| Daily by the player's local date | Everyone's daily changes at their own midnight; a UTC switch would come at odd hours | UTC date for everyone |
+| Unlimited daily tries; the share will show the best and how many tries | Two bumps end a run, so one try is harsh; showing the tries keeps it honest | One try per day (Wordle) |
+| Roll and street seed from separate hashes of the date | Knowing the roll says nothing about the street | One hash for both |
+| Bump effects use Math.random, not the street's generator | Effects drawn from the street's generator shifted every later hazard, so streets differed after a bump | One generator for everything |
+| Daily records kept apart from free-play bests per roll | A free-play best is on a different street each time | Mixing them |
 | Pause a run when the page is hidden; resume only on a tap | Coming back straight into a moving street means a bump before you've looked; sound keeps playing in the background otherwise | Keep running (the browser throttles it anyway); auto-resume on return |
 | Prompts say "Tap" on touch screens, "Press Space" with a keyboard (`pointer: coarse`) | "Tap or press Space" reads as noise on a phone | One text for everyone |
 | Tab and home-screen icon drawn in code at startup | Keeps the no-image-files rule; the same drawing scales to 64 and 180 px | An icon file |
@@ -187,6 +199,9 @@ Things arrive in order, so each gets its moment: the tune has started as the doo
   - [x] M6.3 Arriving home: the road ends at Hrishi's house; he walks to the door, it opens with warm light, then the home screen
   - [ ] M6.4 Fixes from the phone test
 - [ ] M7 Daily challenge: seed from the date (same roll and street for everyone), Wordle-style share line
+  - [x] M7.1 Daily run: js/daily.js (date -> roll and seed), Daily #N button and D/F keys on the title, ?daily and ?date=, bump effects off the street generator; tools/daily-check.js
+  - [ ] M7.2 Result and share: per-level squares (clean / bumped / ridden / ended), today's best and tries, share button (share sheet or clipboard)
+  - [ ] M7.3 Title status and streak
 
 ## Working style
 Hrishi is the product owner and co-developer. Teach while building: explain architecture, trade-offs and implementation choices. Small milestones, each working before the next. Challenge weak or overcomplicated ideas. Meaningful Git commits; keep this file and the README updated.

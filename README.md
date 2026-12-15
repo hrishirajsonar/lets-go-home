@@ -11,11 +11,12 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 - Run into a parked bike to ride it: faster, but a bump on the bike sets the police after you.
 - Reach home for a medal, coins and a tune made from your run. Beat par (a clean run on foot) for gold: you'll need the bike.
 - M mutes; P or Esc pauses. The game also pauses by itself if you switch apps.
+- **Daily**: tap "Daily #N" on the title (or press D, or open `?daily`) for today's roll and street, the same for everyone. Play it as often as you like.
 
 - Design notes: [DESIGN.md](DESIGN.md) (original doc on claude.ai: https://claude.ai/artifact/M9rV6cimqjdxadvc5FRvNz)
 - Phone test checklist: [docs/phone-test.md](docs/phone-test.md)
 - Run locally: open `index.html` in a browser, or serve the folder with `python -m http.server 8123`. No build step, no dependencies.
-- Dev: `index.html?roll=5` makes the die always land on 5; `?tod=0.7` freezes the time of day (0 afternoon, 1 dusk); `?fps=1` shows frames per second and ms of work per frame (for testing on a phone).
+- Dev: `index.html?roll=5` makes the die always land on 5; `?tod=0.7` freezes the time of day (0 afternoon, 1 dusk); `?fps=1` shows frames per second and ms of work per frame (for testing on a phone); `?daily` opens today's daily; `?date=2026-12-20` plays that day's daily.
 
 ## Code map
 
@@ -32,6 +33,10 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 `js/audio.js`: every sound, made in code with Web Audio (no sound files); the module is `Sound` because `window.Audio` is taken. `unlock()` from every input handler (browsers only start sound inside a tap or key press), mute (saved), effects (`dice`, `diceLand`, `bump`, `bell`, `chime`, `sting`, `siren(on)`, `tick`), `play(notes)` for the tune, and `render(fn, seconds)` to measure a sound offline in tests.
 
 `js/tune.js`: composes the homecoming tune from the run as a list of notes (a score); `Sound.play` plays it. `Tune.compose({ roll, time, medal, bike })`. Pure, so `tools/tune-check.js` tests it in Node.
+
+`js/daily.js`: the daily challenge's numbers: the local date is hashed into a roll and a street seed; `Daily.today()`, `Daily.forDate("2026-12-20")` give `{ key, n, roll, seed }` (#1 = 2026-12-15). The run itself is the ordinary game started with that seed.
+
+`tools/daily-check.js`: `node tools/daily-check.js` checks the dates (numbering, summer time, leap years), fair rolls, and that a daily's street is identical at any frame rate and whether or not you bump into things.
 
 `js/quotes.js`: our own homecoming lines (edit freely, about 70 characters at most); `Quotes.pick(recent)` skips the last few shown.
 
@@ -88,3 +93,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M6.2 Deployed on GitHub Pages; phone test checklist in docs/phone-test.md
   - [x] M6.3 Arriving home: the road ends at Hrishi's house; he walks in and the door closes, then the home screen
   - [ ] M6.4 Fixes from the phone test
+- [ ] M7 Daily challenge
+  - [x] M7.1 Daily run: date -> roll and street, Daily #N button on the title, `?daily`, `?date=`
+  - [ ] M7.2 Result and share: per-level squares, today's best and tries, share button
+  - [ ] M7.3 Title status and streak
