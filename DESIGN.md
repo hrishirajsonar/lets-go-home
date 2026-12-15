@@ -46,6 +46,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - Simple front-facing clipart figures (same outline style as Hrishi), not Hrishi's IK rig: they are obstacles seen for ~2 s, so readable beats detailed.
 - Spawn in rows 18–25 m apart; a row blocks 1 or 2 lanes, never 3. All walk at the same speed (1.4 m/s), so rows never merge and a free lane is guaranteed by construction. Sidestepping (level 3+) comes with M3.
 - Seeded random generator, so `node tools/ped-rows.js` can replay runs and check the free-lane rule.
+- Collision (`Peds.collide`): sideways overlap against `runner.x` (where Hrishi actually is, so a half-finished lane change still counts), and a SWEPT depth test (did the pedestrian pass through Hrishi's depth band during the frame?) so slow frames can't skip a hit. A pedestrian that was hit is marked and can't count again; it gets knocked aside and tips over. `node tools/ped-collide.js` checks it.
 
 ## Decision log
 | Decision | Why | Rejected |
@@ -60,6 +61,8 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Fixed camera | Following camera slid the whole street on phones | Camera follows runner |
 | Character upper body as one clipart piece | Cleaner, matches the reference art | Per-joint torso rebuilt every frame |
 | Pedestrians in rows, all at one speed | Free lane guaranteed by construction, no runtime checks | Independent spawns with a free-lane check |
+| Swept collision in depth | At dt = 0.05 s a pedestrian moves ~0.95 m per frame; a current-position test missed 26% of hits | Checking only the current z |
+| Collide against `runner.x`, not `runner.lane` | Mid-lane-change Hrishi is still partly in the old lane | Lane-index comparison |
 | Pedestrians as simple clipart, not Hrishi's rig | Many on screen, seen briefly, need to read clearly | Reusing the IK skeleton |
 | Character first, then game (plan B) | A decent runner with a game beats a perfect runner with nothing to do | Full animation-state system first |
 
@@ -67,7 +70,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 - [x] M1 Road and runner (plus character rebuild)
 - [ ] M2 Pedestrians: spawning, collision, punch, injured limp (walk state), game over
   - [x] M2.1 Pedestrians spawn in rows and walk toward Hrishi (no collision yet)
-  - [ ] M2.2 Collision
+  - [x] M2.2 Collision (red edge flash as placeholder feedback)
   - [ ] M2.3 Injured limp and 4 s timer
   - [ ] M2.4 Game over and restart
 - [ ] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change

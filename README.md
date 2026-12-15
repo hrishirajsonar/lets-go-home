@@ -9,11 +9,13 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `js/hrishi.js`: the player character. Proportions, leg IK, gait cycle with feet locked to the road, contoured shaded drawing. The game only calls `Hrishi.update(dt, speed, laneOffset)` and `Hrishi.draw(ctx, x, y, scale)`.
 
-`js/pedestrians.js`: pedestrians. Spawns rows that block 1 or 2 lanes (never 3), walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.update(dt, roadSpeed)`, `Peds.draw(...)` and reads `Peds.list`.
+`js/pedestrians.js`: pedestrians. Spawns rows that block 1 or 2 lanes (never 3), walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.update(dt, roadSpeed)`, `Peds.collide(x, z, halfWidth, depth)`, `Peds.draw(...)` and reads `Peds.list`.
 
 `tools/pose-sheet.html`: dev tool that renders one stride frame by frame (`?speed=14`).
 
 `tools/ped-rows.js`: `node tools/ped-rows.js` replays 200 seeded runs and checks that no row blocks all three lanes.
+
+`tools/ped-collide.js`: `node tools/ped-collide.js` checks hits, misses, grazes, slow frames, and that a bot in the free lane never gets hit.
 
 ### index.html
 | Section | What it does |
@@ -29,6 +31,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 - [x] M1 Road and runner
 - [ ] M2 Pedestrians, punch, injured timer, game over
   - [x] M2.1 Pedestrians walk toward Hrishi in rows (no collision yet)
+  - [x] M2.2 Collision (red flash for now)
 - [ ] M3 Dice and levels
 - [ ] M4 Bike and police chase
 - [ ] M5 Home: coins, quote, homecoming tune

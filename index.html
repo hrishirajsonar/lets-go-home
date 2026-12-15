@@ -39,6 +39,10 @@ const CFG = {
   pedGapMin: 18, pedGapMax: 25,   // metres between rows of pedestrians
   pedTwoLane: 0.45,    // chance a row blocks two lanes (never three)
   pedFirstRow: 60,     // distance of the first row when a run starts
+  // collision (M2): Hrishi's body as a box on the road
+  hitHalfWidth: 0.22,  // half his shoulder width, metres; a graze closer than this counts
+  hitDepth: 0.3,       // how deep his body is front to back
+  hitFlash: 0.4,       // seconds the red edge flash lasts
 };
 const ROAD_HALF = CFG.laneWidth * 1.5;          // 3 lanes, centred on x = 0
 const WALL_X = ROAD_HALF + CFG.sidewalk;        // where buildings start
@@ -59,7 +63,7 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 
-const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0 };
+const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0 };
 const runner = { lane: 0, x: 0 };
 
 // =====================================================================
@@ -125,7 +129,7 @@ function moveLane(dir) {
 }
 function start() {
   if (game.state === "title") {
-    game.state = "run"; game.hintTimer = 4;
+    game.state = "run"; game.hintTimer = 4; game.hits = 0; game.flash = 0;
     Peds.reset({
       laneWidth: CFG.laneWidth, spawnZ: CFG.drawDistance, firstRowZ: CFG.pedFirstRow,
       walkSpeed: CFG.pedWalk, gapMin: CFG.pedGapMin, gapMax: CFG.pedGapMax,
@@ -161,7 +165,19 @@ function update(dt) {
   const targetX = runner.lane * CFG.laneWidth;
   runner.x += (targetX - runner.x) * Math.min(1, dt * CFG.laneLerp);
   Hrishi.update(dt, game.speed, targetX - runner.x);
-  if (game.state === "run") Peds.update(dt, game.speed);
+  game.flash = Math.max(0, game.flash - dt);
+  if (game.state === "run") {
+    Peds.update(dt, game.speed);
+    // collide against where Hrishi actually is (runner.x), not the lane he's heading for
+    const ped = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth);
+    if (ped) onHit(ped);
+  }
+}
+
+// What a hit does. M2.2: count it and flash. M2.3 adds the injured limp and timer.
+function onHit(ped) {
+  game.hits++;
+  game.flash = CFG.hitFlash;
 }
 
 // =====================================================================
@@ -315,10 +331,21 @@ function drawUI() {
     ctx.fillStyle = "rgba(255,255,255,0.85)";
     ctx.fillText("Hrishi is heading home.", W / 2, H * 0.44);
   } else if (game.hintTimer > 0) {
-    ctx.fillStyle = `rgba(255,255,255,${Math.min(1, game.hintTimer)})`;
-    ctx.font = `600 ${Math.min(W * 0.045, 20)}px system-ui, sans-serif`;
-    ctx.fillText("← → or swipe to change lanes", W / 2, H * 0.12);
+    drawHintText();
   }
+  if (game.flash > 0) {
+    // red glow around the screen edges, fading out
+    const a = game.flash / CFG.hitFlash, r = Math.hypot(W, H) / 2;
+    const g = ctx.createRadialGradient(W / 2, H / 2, r * 0.45, W / 2, H / 2, r);
+    g.addColorStop(0, "rgba(220,30,30,0)"); g.addColorStop(1, `rgba(220,30,30,${0.55 * a})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function drawHintText() {
+  ctx.fillStyle = `rgba(255,255,255,${Math.min(1, game.hintTimer)})`;
+  ctx.font = `600 ${Math.min(W * 0.045, 20)}px system-ui, sans-serif`;
+  ctx.fillText("← → or swipe to change lanes", W / 2, H * 0.12);
 }
 
 function render() {

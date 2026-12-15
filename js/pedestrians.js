@@ -7,7 +7,9 @@
 //                 drop the ones that passed behind the camera
 //   draw(ctx, ped, screenX, screenY, scale, hazeRGB, hazeAmount)
 //                 one front-facing clipart figure, feet at (screenX, screenY)
-//   list          the live pedestrians (the game reads x, z to sort and, later, collide)
+//   collide(x, z, halfWidth, depth)
+//                 swept hit test against a body at (x, z); returns the pedestrian hit or null
+//   list          the live pedestrians (the game reads x, z to sort them for drawing)
 //
 // Like js/hrishi.js, nothing here reads game globals. World units are metres,
 // z = distance in front of the camera.
@@ -75,7 +77,8 @@ const Peds = (() => {
         size: 0.94 + rnd() * 0.12,                           // a little height variety
         longHair: rnd() < 0.35,
         look: { top: pick(LOOK.top), pants: pick(LOOK.pants), skin: pick(LOOK.skin), hair: pick(LOOK.hair), shoe: pick(LOOK.shoe) },
-        hit: false,                                          // used from M2.2
+        prevZ: z,                                            // z last frame, for the swept hit test
+        hit: false, knock: 0, vx: 0, dir: 0,                 // set when Hrishi runs into them
       });
     }
     rowId++;
@@ -84,8 +87,14 @@ const Peds = (() => {
   function update(dt, roadSpeed) {
     const closing = roadSpeed + OPT.walkSpeed;     // how fast they approach the camera
     for (const p of list) {
+      p.prevZ = p.z;
       p.z -= closing * dt;
       p.phase = (p.phase + (OPT.walkSpeed * dt) / 1.3) % 1;   // 1.3 m per full walk cycle
+      if (p.hit) {                                 // knocked aside: slides out of the lane and tips over
+        p.knock += dt;
+        p.x += p.vx * dt;
+        p.vx *= Math.exp(-4 * dt);
+      }
     }
     // drop the ones behind the camera (array is small, so filtering in place is fine)
     for (let i = list.length - 1; i >= 0; i--) if (list[i].z < 0.5) list.splice(i, 1);
@@ -95,6 +104,25 @@ const Peds = (() => {
       spawnRow(nextRowZ);
       nextRowZ += OPT.gapMin + rnd() * (OPT.gapMax - OPT.gapMin);
     }
+  }
+
+  // ---------------- COLLISION ----------------
+  // A body standing at (x, z). Sideways: overlap of the two bodies. In depth: SWEPT, i.e. did
+  // the pedestrian's front pass through the body's depth band at any time during the last frame?
+  // Testing only the current z would miss hits on slow frames: at 19 m/s and dt = 0.05 s a
+  // pedestrian moves ~0.95 m per frame, which is more than the band is deep.
+  const PED_HALF = 0.2;                            // half a pedestrian's shoulder width, metres
+  function collide(x, z, halfWidth, depth) {
+    for (const p of list) {
+      if (p.hit) continue;                         // already bumped: can't count twice
+      if (Math.abs(p.x - x) > halfWidth + PED_HALF) continue;
+      if (p.z > z + depth || p.prevZ < z - depth) continue;
+      p.hit = true;
+      p.dir = p.x === x ? (rnd() < 0.5 ? -1 : 1) : Math.sign(p.x - x);   // pushed away from Hrishi
+      p.vx = p.dir * 3;
+      return p;
+    }
+    return null;
   }
 
   // ---------------- DRAW ----------------
@@ -132,6 +160,7 @@ const Peds = (() => {
     ctx.save();
     ctx.translate(sx, sy);
     ctx.scale(k, -k);
+    if (p.hit) ctx.rotate(-p.dir * Math.min(1, p.knock * 6) * 0.6);   // tip over, away from Hrishi
 
     // legs: seen from the front, the forward leg's foot is nearer the camera so it sits lower;
     // the leg swinging forward lifts its foot. Draw the back leg first.
@@ -188,5 +217,5 @@ const Peds = (() => {
     ctx.restore();
   }
 
-  return { reset, update, draw, list };
+  return { reset, update, collide, draw, list };
 })();
