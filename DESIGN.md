@@ -36,7 +36,14 @@ Bike (v1's only vehicle): pickup in a lane, about 1.6 times faster for a limited
 - The police car (`js/police.js`) is visual only. The camera is ~4.9 m up and Hrishi 4 m ahead of it, so a car right behind him is mostly below the screen: only the front of a tall hood shows ("POLICE" across it, headlights lighting the road around him). The roof light bar is off-screen, so its flashing is drawn as red and blue light spilling up from the bottom corners. It follows his lane with a lag, drops back when the chase ends, and pulls up close when he's caught.
 
 ## Reward at home
-Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homecoming tune generated in the browser with Web Audio from the run (roll, time, bike used), and a quote from our own list. Later: saved coins + avatar shop, AI-generated music via a small backend (never an API key in the client).
+Coins: 10 x roll x medal multiplier (bronze 1, silver 1.5, gold 2), only for reaching home; the running total is saved and shown on the title (revised in M5: an unsaved number rewards nothing). A homecoming tune generated in the browser with Web Audio from the run (roll = length, medal = mood, bike = a bell motif, time = melody seed), and a quote from our own list (about 30 lines, no repeat within 5 runs). Later: avatar shop for the coins, a house to arrive at (M6), AI-generated music via a small backend (never an API key in the client).
+
+## Sound (`js/audio.js`, M5.1)
+- Everything made in code with Web Audio: oscillators and filtered noise through short envelopes, no sound files (same rule as the graphics).
+- Browsers only allow sound to start inside a tap or key press, so every input handler calls `Sound.unlock()`; the first tap on the title (rolling the die) switches sound on.
+- Mute: speaker button in the top-right corner (a tap on it does nothing else) or the M key; saved in the browser.
+- Effects: a click on every face change of the tumbling die and a clack when it lands; a thud on a bump (plus a rattle on the bike); a bike bell on pickup; a two-note chime for each new level; a falling three-note sting on game over; a two-tone siren while the police chase (and briefly after being caught).
+- `Sound.render(fn, seconds)` renders a sound into an offline context and returns its peak and loudness, so sounds can be checked without speakers.
 
 ## Visual style and tech
 - 2D canvas drawn as a pseudo-3D road (lanes meet at the horizon; `scale = focal / z`). Fixed camera; only the runner moves between lanes.
@@ -87,6 +94,9 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | Police car seen as its hood at the screen bottom + light from the corners | From the high camera, a car right behind him is mostly off-screen; drawing it in the world keeps perspective and lane-following honest, and the corner glow stands in for the light bar | A full car drawn in screen space (would sit on top of the road in the wrong perspective) |
 | Medals: gold by time first, then silver by no bumps | Par is a clean run on foot, so beating it means using the bike well; bumps already cost time, so they don't need a second penalty at gold | Gold only for a clean bike run (too strict: one bump on a ride would wipe out the reward for taking the risk) |
 | Gold needs 0.5 s under par | A clean run on foot lands within hundredths of par either way; without a margin it could flicker between gold and silver | Strictly under par |
+| Coins saved as a running total (revised in M5) | A number that vanishes when the tab closes rewards nothing; one storage key, and the shop can use it later | Coins not saved in v1 |
+| Coins scale with roll and medal | Higher roll still pays more (design rule), and gold must be worth more than bronze | Roll only |
+| Sound module named `Sound` | `window.Audio` is the browser's own <audio> constructor; shadowing it breaks code that expects it | `Audio` |
 | Siren and all sound in M5 | Audio needs a first tap and a mute button; build that once with the homecoming tune | Siren in M4 |
 | Generated tune + quote as v1 surprise | Free, instant, unique | AI music API (cost, exposed key); memes (copyright) |
 | 2D pseudo-3D canvas, no framework | Looks 3D at a fraction of the effort; game loop stays visible | Three.js, Phaser |

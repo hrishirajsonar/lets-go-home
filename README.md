@@ -18,6 +18,8 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 `js/police.js`: the police car in a chase (visual only). Drawn in world space with the game's `project()`: only the front of its hood shows at the bottom of the screen, right behind Hrishi; its off-screen light bar flashes red and blue up from the bottom corners. `chase(x)`, `caught()`, `update`, `draw`, `drawLights`.
 
+`js/audio.js`: every sound, made in code with Web Audio (no sound files); the module is `Sound` because `window.Audio` is taken. `unlock()` from every input handler (browsers only start sound inside a tap or key press), mute (saved), effects (`dice`, `diceLand`, `bump`, `bell`, `chime`, `sting`, `siren(on)`, `tick`), `play(notes)` for the tune, and `render(fn, seconds)` to measure a sound offline in tests.
+
 `js/dice.js`: the die on the title screen. `Dice.roll(result)` starts the tumble (the game picks the result first; the animation is theatre), `Dice.update(dt)`, `Dice.draw(...)`, `Dice.phase`.
 
 `js/pedestrians.js`: pedestrians. Places people in the lanes `level.js` hands out, walks them toward the camera, draws a front-facing clipart figure. The game calls `Peds.reset(opts)`, `Peds.spawn(z, lanes, row)`, `Peds.update(dt, roadSpeed, walking)`, `Peds.collide(...)`, `Peds.draw(...)` and reads `Peds.list`.
@@ -59,4 +61,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M4.3 Police chase: a bump on the bike starts a 5 s chase (police car on his tail, flashing lights, bar); one danger timer for hurt and chase; "Caught"
   - [x] M4.4 Medals: gold beats par (needs the bike), silver no bumps, bronze home; best medal per roll on the title
 - [ ] M5 Home: coins, quote, homecoming tune
+  - [x] M5.1 Sound: switched on by the first tap, mute button (speaker, top right, or M; saved), dice, bump, bike bell, level chime, game-over sting, siren in a chase
+  - [ ] M5.2 Homecoming tune
+  - [ ] M5.3 Coins and quote
 - [ ] M6 Polish and deploy

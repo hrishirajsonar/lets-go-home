@@ -16,6 +16,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<script src="js/audio.js"></script>
 <script src="js/hrishi.js"></script>
 <script src="js/pedestrians.js"></script>
 <script src="js/barriers.js"></script>
@@ -118,7 +119,7 @@ let W = 0, H = 0, horizon = 0, focal = 0, camH = 0;
 // state: "title" -> "run" -> "over" (two bumps) or "home" (all levels cleared)
 // state: "title" (roll the die) -> "run" -> "over" (two bumps) or "home" (all levels) -> "title"
 const game = { state: "title", dist: 0, speed: 0, time: 0, hintTimer: 0, hits: 0, flash: 0, stumble: 0, endT: 0,
-               danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt", medal: 0, newMedal: false,   // the one danger timer: "hurt" (on foot) or "police" (bike)
+               danger: 0, dangerKind: "hurt", dangerLen: 1, overKind: "hurt", medal: 0, newMedal: false, stung: false, diceFace: 0, dicePhase: "idle",   // the one danger timer: "hurt" (on foot) or "police" (bike)
                level: -1, banner: 0, roll: 1, runs: 0, runTime: 0, best: null, newBest: false, tod: 0,
                ride: 0, bikeUsed: false };          // ride = metres of bike ride left
 const LEVEL_NAMES = { sidewalk: "Busy sidewalk", construction: "Construction zone" };
@@ -215,7 +216,7 @@ function toTitle() {
 
 // Everything a run changes gets reset here. If a value isn't reset here, it leaks into the next run.
 function newRun(roll) {
-  Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt",
+  Object.assign(game, { state: "run", hintTimer: game.runs === 0 ? 4 : 0, hits: 0, flash: 0, stumble: 0, endT: 0, danger: 0, dangerKind: "hurt", overKind: "hurt", stung: false,
                         level: -1, banner: 0, roll, runTime: 0, best: null, newBest: false, ride: 0, bikeUsed: false });
   game.runs++;
   runner.lane = 0; runner.x = 0;
@@ -234,8 +235,12 @@ function newRun(roll) {
   Peds.reset({ laneWidth: CFG.laneWidth, walkSpeed: CFG.pedWalk, seed: seed ^ 0x5bd1e995 });
   Barriers.reset({ laneWidth: CFG.laneWidth, coneChance: CFG.coneChance, seed: seed ^ 0x27d4eb2f });
 }
+// Every input handler first calls Sound.unlock(): browsers only allow sound to start inside a
+// tap or key press, so the first one switches sound on.
 window.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") moveLane(-1);
+  Sound.unlock();
+  if (e.key === "m" || e.key === "M") Sound.toggleMute();
+  else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") moveLane(-1);
   else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") moveLane(1);
   else if (e.key === " " || e.key === "Enter") start();
 });
@@ -243,12 +248,24 @@ let touch0 = null;
 canvas.addEventListener("touchstart", (e) => { const t = e.changedTouches[0]; touch0 = { x: t.clientX, y: t.clientY }; e.preventDefault(); }, { passive: false });
 canvas.addEventListener("touchend", (e) => {
   if (!touch0) return;
+  Sound.unlock();
   const t = e.changedTouches[0], dx = t.clientX - touch0.x, dy = t.clientY - touch0.y;
   if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) moveLane(Math.sign(dx));
-  else start();
+  else if (!onMuteButton(t.clientX, t.clientY)) start();
   touch0 = null;
 }, { passive: false });
-canvas.addEventListener("mousedown", start);
+canvas.addEventListener("mousedown", (e) => {
+  Sound.unlock();
+  if (!onMuteButton(e.clientX, e.clientY)) start();
+});
+// The speaker button in the top-right corner. A tap on it toggles sound and does nothing else.
+function muteButton() { const s = Math.min(W * 0.07, 34); return { x: W - s - 12, y: hudTop() - 4, s }; }
+function onMuteButton(x, y) {
+  const b = muteButton(), pad = 10;
+  if (x < b.x - pad || x > b.x + b.s + pad || y < b.y - pad || y > b.y + b.s + pad) return false;
+  Sound.toggleMute();
+  return true;
+}
 
 // =====================================================================
 // UPDATE — move the world forward by dt seconds
@@ -281,7 +298,17 @@ function update(dt) {
              : game.state === "run" && game.speed > target ? 2 * CFG.speedEase : CFG.speedEase;
   if (game.state === "over" || game.state === "home") game.endT += dt;
   if (game.state === "run") game.runTime += dt;            // game time, not the wall clock (see finishRun)
-  if (game.state === "title") Dice.update(dt);
+  if (game.state === "title") {
+    Dice.update(dt);
+    // a click on every face change while it tumbles, a clack when it lands
+    if (Dice.phase === "tumble" && Dice.face !== game.diceFace) Sound.dice();
+    if (Dice.phase === "done" && game.dicePhase === "tumble") Sound.diceLand();
+    game.diceFace = Dice.face; game.dicePhase = Dice.phase;
+  }
+  // siren while the police chase him, and a little longer if they caught him
+  Sound.siren((game.state === "run" && game.danger > 0 && game.dangerKind === "police")
+           || (game.state === "over" && game.overKind === "police" && game.endT < 2.5));
+  if (game.state === "over" && !game.stung && game.endT > 0.45) { game.stung = true; Sound.sting(); }
   // time of day follows the route home; back on the title screen a new afternoon fades in
   const todTarget = game.state === "title" ? 0 : Level.state().totalFrac;
   game.tod += (todTarget - game.tod) * Math.min(1, dt * 1.5);
@@ -306,13 +333,14 @@ function update(dt) {
     }
     const lv = Level.state();
     if (lv.home) finishRun();
-    else if (lv.index !== game.level) { game.level = lv.index; game.banner = CFG.bannerTime; }
+    else if (lv.index !== game.level) { game.level = lv.index; game.banner = CFG.bannerTime; Sound.chime(); }
     Peds.update(dt, game.speed);
     Barriers.update(dt, game.speed);
     Bike.update(dt, game.speed);
     // run into a parked bike: grab it (not while already riding: the director never puts two that close)
     if (game.ride <= 0 && Bike.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth)) {
       game.ride = CFG.rideLength; game.bikeUsed = true; game.hintTimer = 0;
+      Sound.bell();
     }
     // collide against where Hrishi actually is (runner.x), not the lane he's heading for
     const hit = Peds.collide(runner.x, CFG.playerZ, CFG.hitHalfWidth, CFG.hitDepth, camH)
@@ -399,6 +427,7 @@ function onHit() {
   game.hits++;
   game.flash = CFG.hitFlash;
   const onBike = game.ride > 0;
+  Sound.bump(onBike);
   Hrishi.stumble(onBike ? 0.35 : CFG.stumbleTime);         // on the bike: a short wobble
   if (game.danger > 0) {
     game.state = "over"; game.endT = 0;
@@ -612,6 +641,7 @@ function drawUI() {
     drawHintText();
   }
   Police.drawLights(ctx, W, H);                           // under the HUD, over the street
+  drawMuteButton();
   if (game.state === "run") drawProgress();
   if (game.state === "run" && game.banner > 0) drawBanner();
   if (game.state === "run" && game.ride > 0) drawRideBar();
@@ -777,6 +807,27 @@ function drawBanner() {
 }
 
 // Draining bar under the progress bar: how long until Hrishi is safe again.
+// Speaker icon, top right: sound waves when on, a cross when muted.
+function drawMuteButton() {
+  const { x, y, s } = muteButton(), cx = x + s / 2, cy = y + s / 2;
+  ctx.save();
+  ctx.fillStyle = "rgba(10,10,20,0.35)";
+  ctx.beginPath(); ctx.arc(cx, cy, s / 2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.strokeStyle = "#fff"; ctx.lineWidth = Math.max(1.5, s * 0.07); ctx.lineCap = "round";
+  const u = s / 10;                                        // speaker body and cone
+  ctx.beginPath();
+  ctx.moveTo(cx - 3.2 * u, cy - 1.2 * u); ctx.lineTo(cx - 1.6 * u, cy - 1.2 * u); ctx.lineTo(cx + 0.6 * u, cy - 3 * u);
+  ctx.lineTo(cx + 0.6 * u, cy + 3 * u); ctx.lineTo(cx - 1.6 * u, cy + 1.2 * u); ctx.lineTo(cx - 3.2 * u, cy + 1.2 * u);
+  ctx.closePath(); ctx.fill();
+  if (Sound.muted) {
+    ctx.beginPath(); ctx.moveTo(cx + 1.8 * u, cy - 1.4 * u); ctx.lineTo(cx + 4.2 * u, cy + 1.4 * u);
+    ctx.moveTo(cx + 4.2 * u, cy - 1.4 * u); ctx.lineTo(cx + 1.8 * u, cy + 1.4 * u); ctx.stroke();
+  } else {
+    for (const r of [2, 3.6]) { ctx.beginPath(); ctx.arc(cx + 0.6 * u, cy, r * u, -0.8, 0.8); ctx.stroke(); }
+  }
+  ctx.restore();
+}
+
 // Bike ride left: a teal bar under the progress bar (the hurt bar moves below it while riding).
 function drawRideBar() {
   const w = Math.min(W * 0.5, 260), h = 8, x = (W - w) / 2, y = hudTop() + 44;
