@@ -9,9 +9,10 @@
 //   draw()    contoured, shaded, outlined body parts drawn far-to-near
 //
 // The game calls Hrishi.update(dt, speed, laneOffset, hurt) and
-// Hrishi.draw(ctx, screenX, screenY, scale, tint), plus Hrishi.stumble(seconds) on a bump.
+// Hrishi.draw(ctx, screenX, screenY, scale, tint, light), plus Hrishi.stumble(seconds) on a bump.
 //   hurt  0..1  how much he limps (the game decides when and for how long)
 //   tint  0..1  how red he is drawn
+//   light [r,g,b] 0..1  the light of the hour (dusk darkens him with the street)
 // Nothing here reads game globals.
 // Local coords: x = right, y = up, z = forward (away from the camera).
 // =====================================================================
@@ -51,19 +52,22 @@ const Hrishi = (() => {
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  // Red tint: every colour except the outline is mixed toward red. Recomputed only when the
-  // amount changes, so a healthy Hrishi costs nothing.
+  // Palette = base colour x light, then mixed toward red by the hurt tint. Every colour except
+  // the outline changes. Rebuilt only when tint or light change by a visible step, so in steady
+  // light a healthy Hrishi costs nothing.
   const BASE = { ...C }, RED = [215, 45, 40];
-  let tintNow = 0;
-  function setTint(t) {
+  let paletteKey = "0|1,1,1";
+  function setTint(t, light) {
     t = Math.round(t * 50) / 50;                                   // small steps: fewer rebuilds
-    if (t === tintNow) return;
-    tintNow = t;
+    const L = light.map((v) => Math.round(v * 40) / 40);
+    const key = t + "|" + L;
+    if (key === paletteKey) return;
+    paletteKey = key;
     const out = {};
     for (const key in BASE) {
       const h = BASE[key];
       if (key === "line") { out[key] = h; continue; }
-      const c = [1, 3, 5].map((i, j) => Math.round(parseInt(h.slice(i, i + 2), 16) * (1 - t) + RED[j] * t));
+      const c = [1, 3, 5].map((i, j) => Math.round(parseInt(h.slice(i, i + 2), 16) * L[j] * (1 - t) + RED[j] * t));
       out[key] = h.length > 7 ? `rgba(${c},${parseInt(h.slice(7, 9), 16) / 255})` : `rgb(${c})`;
     }
     C = out;
@@ -408,9 +412,9 @@ const Hrishi = (() => {
 
   // ---------------- DRAW ----------------
   const legOrder = [legs[0], legs[1]];
-  function draw(c, x, y, scale, tint = 0) {
+  function draw(c, x, y, scale, tint = 0, light = [1, 1, 1]) {
     ctx = c; OX = x; OY = y; S = scale;
-    setTint(tint);
+    setTint(tint, light);
     // shadow shrinks a little when the body is in the air
     ctx.fillStyle = "rgba(0,0,0,0.28)";
     ctx.beginPath(); ctx.ellipse(x + shift * S, y + 0.02 * S, 0.33 * S * (1 - bob * 2), 0.085 * S, 0, 0, Math.PI * 2); ctx.fill();

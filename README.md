@@ -4,7 +4,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 
 - Design notes: [DESIGN.md](DESIGN.md) (original doc on claude.ai: https://claude.ai/artifact/M9rV6cimqjdxadvc5FRvNz)
 - Run locally: open `index.html` in a browser, or serve the folder with `python -m http.server 8123`. No build step, no dependencies.
-- Dev: `index.html?roll=5` makes the die always land on 5.
+- Dev: `index.html?roll=5` makes the die always land on 5; `?tod=0.7` freezes the time of day (0 afternoon, 1 dusk).
 
 ## Code map
 
@@ -33,7 +33,7 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
 | PROJECTION | 3D world point -> 2D screen point (`scale = focal / z`) |
 | INPUT | Arrow keys / A-D, swipe on phone; `newRun()` resets everything a run changes |
 | UPDATE | Moves the world forward by `dt` seconds; speed eases toward run / stumble / limp / stop; `onHit()` applies the damage rule |
-| RENDER | Sky, ground, then world objects sorted far-to-near (painter's algorithm) |
+| RENDER | Sky, ground, then world objects sorted far-to-near (painter's algorithm). `SKY_KEYS` + `updateSky()` blend afternoon / sunset / dusk; `lit()` and `fogged()` apply the light of the hour to every colour |
 | GAME LOOP | `requestAnimationFrame`, ~60 fps |
 
 ## Milestones
@@ -43,11 +43,12 @@ A 3-lane browser runner. Roll a die, clear that many levels, reach home.
   - [x] M2.2 Collision
   - [x] M2.3 Bump: Hrishi stumbles and limps for 4 s, the pedestrian flies toward the camera
   - [x] M2.4 Second bump while hurt: game over, restart
-- [ ] M3 Dice and levels
+- [x] M3 Dice and levels
   - [x] M3.1 Levels: progress bar, level banner, breaks between levels, home screen
   - [x] M3.2 Dice roll on the title screen; run time vs par and best per roll on the home screen
   - [x] M3.3 Construction level: barricades and cones; levels alternate with the sidewalk
   - [x] M3.4 Difficulty: +5% speed per level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping pedestrians from level 3
+  - [x] M3.5 Sky: afternoon -> sunset -> dusk along the route; windows and streetlights light up
 - [ ] M4 Bike and police chase
 - [ ] M5 Home: coins, quote, homecoming tune
 - [ ] M6 Polish and deploy

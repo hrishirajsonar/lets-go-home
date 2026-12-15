@@ -9,7 +9,8 @@
 //   update(dt, roadSpeed, walking = true)
 //                 move everyone toward the camera, drop the ones behind the camera.
 //                 walking = false: everyone stops in place (game over); the road still carries them
-//   draw(ctx, ped, screenX, screenY, scale, hazeRGB, hazeAmount)
+//   draw(ctx, ped, screenX, screenY, scale, hazeRGB, hazeAmount, light)
+//                 light = [r,g,b] 0..1, the light of the hour (multiplies every colour)
 //                 one front-facing clipart figure, feet at (screenX, screenY)
 //   collide(x, z, halfWidth, depth, aimY)
 //                 swept hit test against a body at (x, z); returns the pedestrian hit or null.
@@ -149,8 +150,10 @@ const Peds = (() => {
   // ---------------- DRAW ----------------
   // The context is scaled by (k, -k): one unit = one metre, and y points UP,
   // so every number below reads like a real body measurement (head at ~1.6 m).
-  let ctx, haze, hz;
-  const col = (c) => `rgb(${(c[0] + (haze[0] - c[0]) * hz) | 0},${(c[1] + (haze[1] - c[1]) * hz) | 0},${(c[2] + (haze[2] - c[2]) * hz) | 0})`;
+  let ctx, haze, hz, lt;
+  // colour under the light, then faded into the haze (same recipe as fogged() in index.html)
+  const ch = (c, i) => (c[i] * lt[i] + (haze[i] - c[i] * lt[i]) * hz) | 0;
+  const col = (c) => `rgb(${ch(c, 0)},${ch(c, 1)},${ch(c, 2)})`;
   const dark = (c, f) => [c[0] * f, c[1] * f, c[2] * f];
 
   // Outlined limb: a fat stroke in the outline colour, then a thinner one in the fill colour.
@@ -167,8 +170,8 @@ const Peds = (() => {
     if (outline) { ctx.strokeStyle = col(LINE); ctx.lineWidth = outline; ctx.stroke(); }
   }
 
-  function draw(c, p, sx, sy, scale, hazeRGB, hazeAmount) {
-    ctx = c; haze = hazeRGB; hz = hazeAmount;
+  function draw(c, p, sx, sy, scale, hazeRGB, hazeAmount, light = [1, 1, 1]) {
+    ctx = c; haze = hazeRGB; hz = hazeAmount; lt = light;
     const k = scale * p.size, L = p.look;
     const th = p.phase * Math.PI * 2;
     const bob = -0.02 * Math.cos(2 * th);              // highest at mid-stance, twice per cycle

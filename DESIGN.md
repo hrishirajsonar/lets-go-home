@@ -32,7 +32,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 
 ## Visual style and tech
 - 2D canvas drawn as a pseudo-3D road (lanes meet at the horizon; `scale = focal / z`). Fixed camera; only the runner moves between lanes.
-- Sky should move from afternoon to sunset to dusk as Hrishi nears home.
+- Sky moves from afternoon to sunset to dusk as Hrishi nears home (time of day = share of the route done). Three keyframes (`SKY_KEYS`) hold sky, haze, sun height and colour, a light colour, lit-window share and lamp brightness; values blend between them. The light colour multiplies every material colour (scenery, pedestrians, barriers, Hrishi); things that give off light (lit windows, streetlights, barricade lamps) skip it. Back on the title screen a new afternoon fades in.
 - Everything drawn in code; no image files.
 - Plain HTML + JavaScript, no framework, no build step.
 
@@ -90,7 +90,7 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
 | One owner for row patterns: js/level.js | Two hazard types (pedestrians, barriers) must obey the same free-lane and reaction-time rules | Each hazard module spawning its own rows |
 | Reaction-time rule between rows | A free lane two lanes away needs two swipes; at top speed that needs a bigger gap | Only "one free lane per row" |
 | Sidestep only from 1-person rows, decided while far away | Keeps a free lane and stays readable | Random sidesteps anywhere |
-| Dusk as one multiply overlay | Characters darken with the street instead of looking pasted on; one draw call | Recolouring every object |
+| Dusk as a light colour multiplied into every colour (revised in M3.5) | Characters darken with the street; lamps and windows can skip it and still sit in the right draw order | One multiply overlay: lights drawn after it would paint over people in front of them, and it darkened the sunset glow too |
 | Roll again after game over | The roll is part of every attempt | Keep the same roll; straight back into a run (M2.4 behaviour) |
 | Time shown only at home, not ticking during the run | Matches "no score ticking"; you can't speed up, so a live clock gives nothing to act on | Live timer on screen |
 | Par + best per roll | Times from different rolls can't be compared; par makes any roll readable | One global best time |
@@ -111,12 +111,12 @@ Coins scaled by the roll (higher roll = bigger reward; not saved in v1), a homec
   - [x] M2.2 Collision (red edge flash as placeholder feedback)
   - [x] M2.3 Bump: stumble, injured limp and 4 s timer, pedestrian thrown toward the camera
   - [x] M2.4 Game over and restart: Hrishi slows to a stop and stands, pedestrians freeze, screen fades in; tap restarts straight into a run
-- [ ] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change
+- [x] M3 Dice and levels: roll screen, level progression, construction level, difficulty ramp, sky change
   - [x] M3.1 Levels: js/level.js owns the level list, row patterns, free-lane and reaction-time rules; progress HUD, level banner, breaks, placeholder home screen; dev roll via ?roll=N
   - [x] M3.2 Dice: roll on the title screen (js/dice.js); after game over or home you roll again; run time, par and best per roll on the home screen
   - [x] M3.3 Construction: fixed barriers (js/barriers.js), levels alternate
   - [x] M3.4 Difficulty: speed +5%/level (cap 1.25x), tighter gaps, more 2-lane rows, sidestepping from level 3
-  - [ ] M3.5 Sky: afternoon -> sunset -> dusk via one multiply overlay; lit windows and streetlights
+  - [x] M3.5 Sky: afternoon -> sunset -> dusk via a light colour applied to every colour; lit windows and streetlights
 - [ ] M4 Bike: pickup, speed boost, police chase
   - Later: medals against par (gold = under par, only possible with the bike; silver = clean; bronze = home)
 - [ ] M5 Home: coins, quote, generated homecoming tune

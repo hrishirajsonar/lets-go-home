@@ -6,7 +6,7 @@
 //   update(dt, roadSpeed)  barriers don't move: the road carries them toward the camera
 //   collide(x, z, halfWidth, depth)
 //                          swept hit test like js/pedestrians.js; returns the barrier hit or null
-//   draw(ctx, b, screenX, screenY, scale, hazeRGB, hazeAmount)
+//   draw(ctx, b, screenX, screenY, scale, hazeRGB, hazeAmount, light)
 //   list
 //
 // Two kinds, both filling most of a lane (so a half-finished lane change still hits):
@@ -95,8 +95,12 @@ const Barriers = (() => {
     line: hex("#1d1c22"), orange: hex("#f08a24"), white: hex("#f4f1ea"), leg: hex("#4a4d57"),
     lampOn: hex("#ffc93c"), lampOff: hex("#9a7a2a"), coneBase: hex("#2b2d33"),
   };
-  let ctx, haze, hz;
-  const col = (c) => `rgb(${(c[0] + (haze[0] - c[0]) * hz) | 0},${(c[1] + (haze[1] - c[1]) * hz) | 0},${(c[2] + (haze[2] - c[2]) * hz) | 0})`;
+  let ctx, haze, hz, lt;
+  // colour under the light, then faded into the haze (same recipe as fogged() in index.html)
+  const ch = (c, i) => (c[i] * lt[i] + (haze[i] - c[i] * lt[i]) * hz) | 0;
+  const col = (c) => `rgb(${ch(c, 0)},${ch(c, 1)},${ch(c, 2)})`;
+  // things that give off light (the lamp) ignore the light of the hour
+  const glow = (c) => `rgb(${(c[0] + (haze[0] - c[0]) * hz * 0.5) | 0},${(c[1] + (haze[1] - c[1]) * hz * 0.5) | 0},${(c[2] + (haze[2] - c[2]) * hz * 0.5) | 0})`;
 
   function rect(x, y, w, h, fill, ol) {
     ctx.beginPath(); ctx.rect(x, y, w, h);
@@ -131,7 +135,7 @@ const Barriers = (() => {
     const on = !b.hit && Math.sin((time + b.blink) * 6) > 0;
     rect(0.56, 1.02, 0.06, 0.08, col(C.leg), ol);
     ctx.beginPath(); ctx.arc(0.59, 1.17, 0.075, 0, Math.PI * 2);
-    ctx.fillStyle = col(on ? C.lampOn : C.lampOff); ctx.fill();
+    ctx.fillStyle = on ? glow(C.lampOn) : col(C.lampOff); ctx.fill();
     ctx.strokeStyle = col(C.line); ctx.lineWidth = ol; ctx.stroke();
     if (on) {                                      // soft glow
       ctx.fillStyle = `rgba(255,201,60,${0.25 * (1 - hz)})`;
@@ -153,8 +157,8 @@ const Barriers = (() => {
     ctx.restore();
   }
 
-  function draw(c, b, sx, sy, scale, hazeRGB, hazeAmount) {
-    ctx = c; haze = hazeRGB; hz = hazeAmount;
+  function draw(c, b, sx, sy, scale, hazeRGB, hazeAmount, light = [1, 1, 1]) {
+    ctx = c; haze = hazeRGB; hz = hazeAmount; lt = light;
     const ol = Math.max(1 / scale, 0.022);
     if (!(b.hit && b.cones)) {                                    // shadow (scattered cones leave none)
       ctx.fillStyle = `rgba(0,0,0,${0.22 * (1 - hz)})`;
